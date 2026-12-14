@@ -71,6 +71,22 @@ function boneTransform(joints, a, b) {
   return p => ({ x: A2.x + c * (p.x - A.x) - s * (p.y - A.y), y: A2.y + s * (p.x - A.x) + c * (p.y - A.y) });
 }
 
+/** The shoulder blade has no joint to the trunk: it slides over the ribs
+ * (Patrick 14.12.2026, hump at the withers when lying). The skin around the
+ * top of the shoulder blade moves with that slide (`joints.scapulaGleit`,
+ * px), fading out over GLEIT_RADIUS. Without a slide nothing changes. */
+const GLEIT_RADIUS = 90;
+const GLEIT_REGIONS = new Set(['back', 'neck', 'throat', 'front', 'belly']);
+const GLEIT_WEIGHTS = Object.freeze(CONTOUR.map(([op, ...c], i) => {
+  if (op === 'Z' || !GLEIT_REGIONS.has(regionOf(i))) return null;
+  const s = P('scapula'), out = [];
+  for (let k = 0; k < c.length; k += 2) {
+    const d = Math.hypot(c[k] - s.x, c[k + 1] - s.y) / GLEIT_RADIUS;
+    out.push(d >= 1 ? 0 : (1 - d * d) ** 2);
+  }
+  return out;
+}));
+
 /** Skinned contour commands for the posed joints. */
 export function skinContour(joints) {
   const cache = new Map();
@@ -83,6 +99,8 @@ export function skinContour(joints) {
       const w = weights[k / 2], p = { x: c[k], y: c[k + 1] };
       let x = 0, y = 0;
       bones.forEach(([a, b], n) => { if (w[n] < 1e-6) return; const q = tf(a, b)(p); x += w[n] * q.x; y += w[n] * q.y; });
+      const g = joints.scapulaGleit, gw = GLEIT_WEIGHTS[i]?.[k / 2];
+      if (g && gw) { x += g.x * gw; y += g.y * gw; }
       out.push(x, y);
     }
     return [op, ...out];
