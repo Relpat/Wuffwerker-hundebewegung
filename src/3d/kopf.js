@@ -130,18 +130,19 @@ const ZEICHNUNG = {
   },
   vorn(name, m, F) {
     const { auge, braue } = gesicht(m, F);
-    const kopf = [[-150, -40], [-142, -110], [-96, -160], [-30, -178], [30, -178], [96, -160], [142, -110], [150, -40], [134, 24], [92, 66], [40, 84], [-40, 84], [-92, 66], [-134, 24]];
-    const bart = [[-78, 6], [-34, -4], [34, -4], [78, 6], [86, 46], [52, 80], [-52, 80], [-86, 46]];
-    const maul = { laecheln: `<path d="M-30 30q14 16 30 2q16 14 30 -2" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`, zu: `<path d="M-20 32q20 8 40 0" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`, eng: `<path d="M-14 34h28" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`,
-      offen: `<path d="M-34 26Q-30 70 0 70Q30 70 34 26Q0 36 -34 26Z" fill="${F.maul}"/><g class="l-zunge"><path d="M-20 48Q-18 82 0 82Q18 82 20 48Q0 56 -20 48Z" fill="${F.zunge}"/></g>` }[m.maul];
+    // narrow, long Lagotto face (Patrick: front view was too wide and round)
+    const kopf = [[-112, -60], [-104, -128], [-66, -172], [-22, -184], [22, -184], [66, -172], [104, -128], [112, -60], [100, 0], [76, 50], [48, 88], [0, 100], [-48, 88], [-76, 50], [-100, 0]];
+    const bart = [[-58, 14], [-26, 4], [26, 4], [58, 14], [66, 52], [38, 92], [-38, 92], [-66, 52]];
+    const maul = { laecheln: `<path d="M-26 38q12 14 26 2q14 12 26 -2" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`, zu: `<path d="M-18 40q18 8 36 0" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`, eng: `<path d="M-12 42h24" stroke="${F.maul}" stroke-width="4.5" ${RUND0}/>`,
+      offen: `<path d="M-30 34Q-26 76 0 76Q26 76 30 34Q0 44 -30 34Z" fill="${F.maul}"/><g class="l-zunge"><path d="M-18 56Q-16 88 0 88Q16 88 18 56Q0 64 -18 56Z" fill="${F.zunge}"/></g>` }[m.maul];
     // ears laid back (fear) seen from the front: narrow, close to the head, not spread out
     const mo = m.ohr > 40 ? { ...m, ohr: 10 } : m, schmal = m.ohr > 40 ? .6 : 1;
-    return ohr(mo, F, -122, -116, { seite: -1, schmal, name }) + ohr(mo, F, 122, -116, { seite: 1, schmal, name })
+    return ohr(mo, F, -96, -116, { seite: -1, schmal: schmal * .85, name }) + ohr(mo, F, 96, -116, { seite: 1, schmal: schmal * .85, name })
       + `<path d="${wolke(kopf, 28)}" fill="${F.fell}"/><path d="${wolke(bart, 26)}" fill="${F.fellBart}" fill-opacity=".42"/>`
-      + `<ellipse cx="-74" cy="-14" rx="16" ry="9" fill="${F.rotHell}" fill-opacity=".3"/><ellipse cx="74" cy="-14" rx="16" ry="9" fill="${F.rotHell}" fill-opacity=".3"/>`
-      + `<g class="l-augen l-a-${name}">${auge([-50, -66], 1, .2)}${auge([50, -66], 1, .2)}</g>`
-      + `<g class="l-brauen l-b-${name}">${braue([-50, -66], 1, false, 1)}${braue([50, -66], 1, true, -1)}</g>`
-      + maul + NASE(F, 0, 8, 28, 22);
+      + `<ellipse cx="-58" cy="-20" rx="13" ry="8" fill="${F.rotHell}" fill-opacity=".3"/><ellipse cx="58" cy="-20" rx="13" ry="8" fill="${F.rotHell}" fill-opacity=".3"/>`
+      + `<g class="l-augen l-a-${name}">${auge([-40, -70], .9, .2)}${auge([40, -70], .9, .2)}</g>`
+      + `<g class="l-brauen l-b-${name}">${braue([-40, -70], .9, false, 1)}${braue([40, -70], .9, true, -1)}</g>`
+      + maul + NASE(F, 0, 14, 24, 19);
   },
   halbHinten(name, m, F) {
     const kopf = [[40, -60], [90, -110], [160, -160], [236, -170], [296, -140], [330, -84], [334, -20], [310, 36], [258, 66], [190, 74], [128, 66], [70, 44], [40, 0]];
