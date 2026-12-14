@@ -17,6 +17,12 @@
       <div class="panel pg-bild">
         <div class="panel-header"><span id="pg-titel">LOCKER STEHEN</span><span id="pg-text" role="status"></span></div>
         <div id="pg-stage" role="img" aria-label="Lenny in der gewählten Pose"></div>
+        <div class="pg-schalter">
+            <label for="pg-skelett"><input id="pg-skelett" type="checkbox" /> Skelett zeigen</label>
+            <label for="pg-atmen"><input id="pg-atmen" type="checkbox" checked /> Atmen</label>
+            <label for="pg-rute-an"><input id="pg-rute-an" type="checkbox" checked /> Rute</label>
+            <label for="pg-kopf-an"><input id="pg-kopf-an" type="checkbox" checked /> Blinzeln &amp; Riechen</label>
+        </div>
         <div class="pg-aktionen">
           <label for="pg-anteil">Übergang <input id="pg-anteil" type="range" min="0" max="1" step="0.01" value="1" /> <output id="pg-anteil-wert">100 %</output></label>
           <button type="button" id="pg-abspielen">Übergang abspielen</button>
@@ -32,10 +38,6 @@
           <label for="pg-rute">Rute <select id="pg-rute"></select></label>
           <label for="pg-mimik">Mimik <select id="pg-mimik"></select></label>
           <label for="pg-fell">Fell <select id="pg-fell"><option value="lenny">Lenny (hell)</option><option value="dunkel">Zweiter Hund (dunkel)</option></select></label>
-          <label for="pg-skelett"><input id="pg-skelett" type="checkbox" /> Skelett zeigen</label>
-          <label for="pg-atmen"><input id="pg-atmen" type="checkbox" checked /> Atmen</label>
-          <label for="pg-rute-an"><input id="pg-rute-an" type="checkbox" checked /> Rute bewegt</label>
-          <label for="pg-kopf-an"><input id="pg-kopf-an" type="checkbox" checked /> Blinzeln und Riechen</label>
         </fieldset>
         <button type="button" id="pg-zurueck">Pose zurücksetzen</button>
       </div>
