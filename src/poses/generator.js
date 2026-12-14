@@ -104,9 +104,15 @@ function fkLeg(kind, root, dirs) {
   return { ...out, error: 0 };
 }
 
+/** Share of a transition after which the forearm starts to swing forward. */
+const FOLGE = .4;
 function solveLeg(kind, root, spec = {}, bindPaw, s) {
   if (spec.winkel) {
-    const dirs = BIND_DIRS[kind].map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, s));
+    // Fold, do not stretch (Patrick 14.12.2026: lying down looked like a
+    // rubber band): the foreleg bends at the elbow first, the forearm and
+    // paw swing forward later.
+    const spaet = kind === 'front' ? [0, 0, FOLGE, FOLGE, FOLGE] : [];
+    const dirs = BIND_DIRS[kind].map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, spaet[i] ? smooth((s - spaet[i]) / (1 - spaet[i])) : s));
     return fkLeg(kind, root, dirs);
   }
   let target = { ...bindPaw };
