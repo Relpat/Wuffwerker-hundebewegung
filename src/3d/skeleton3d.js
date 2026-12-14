@@ -26,8 +26,8 @@ import { JOINTS, FAR_BIND } from '../skeleton/stand.js';
 /** Depth of the leg joints (px). Shoulder blades lie on the rib cage, so
  * they sit wider than the paws (the legs stand under the body). */
 export const LEG_Z = Object.freeze({
-  scapula: 44, shoulder: 42, elbow: 38, carpus: 34, frontPaw: 34, frontToe: 34,
-  hip: 38, stifle: 42, hock: 36, hindPaw: 34, hindToe: 34,
+  scapula: 44, shoulder: 40, elbow: 36, carpus: 34, frontPaw: 34, frontToe: 34,
+  hip: 38, stifle: 38, hock: 34, hindPaw: 34, hindToe: 34,
 });
 export const FAR = Object.freeze({ scapula: 'farScapula', shoulder: 'farShoulder', elbow: 'farElbow', carpus: 'farCarpus', frontPaw: 'farFrontPaw', frontToe: 'farFrontToe', hip: 'farHip', stifle: 'farStifle', hock: 'farHock', hindPaw: 'farHindPaw', hindToe: 'farHindToe' });
 const NEAR_OF = Object.fromEntries(Object.entries(FAR).map(([n, f]) => [f, n]));
