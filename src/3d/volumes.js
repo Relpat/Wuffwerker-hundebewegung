@@ -53,16 +53,18 @@ const TAIL = ['tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5', 'tailTip'
 
 export const VOLUMES = Object.freeze([
   // trunk
-  { type: 'ell', group: 'body', bone: ['thorax', 'withers'], c: [535, 294, 0], r: [86, 66, 70], tilt: -.08 },
+  { type: 'ell', group: 'body', atmen: 1, bone: ['thorax', 'withers'], c: [535, 294, 0], r: [86, 66, 70], tilt: -.08 },
   // back line: withers to croup stays level as in the 2D outline
   { type: 'cone', group: 'body', a: on('thorax', 'withers', 548, 248), b: on('pelvis', 'tailRoot', 392, 246), ra: 40, rb: 38 },
-  { type: 'cone', group: 'body', a: on('thorax', 'withers', 490, 302), b: on('pelvis', 'lumbar', 420, 290), ra: 56, rb: 52 },
+  { type: 'cone', group: 'body', a: on('thorax', 'withers', 490, 302), b: on('pelvis', 'lumbar', 420, 290), ra: 56, rb: 52, atmen: .7 },
   { type: 'ell', group: 'body', bone: ['pelvis', 'tailRoot'], c: [380, 266, 0], r: [58, 50, 60], tilt: .1 },
   // neck and head
   { type: 'cone', group: 'body', a: on('withers', 'neckBase', 578, 266), b: on('neckMid', 'occiput', 626, 204), ra: 52, rb: 40 },
   { type: 'ell', group: 'head', bone: ['occiput', 'nose'], c: [668, 178, 0], r: [50, 46, 42], tilt: 0 },
-  { type: 'cone', group: 'head', a: on('occiput', 'nose', 690, 184), b: on('occiput', 'nose', 744, 199), ra: 30, rb: 22 },
-  { type: 'cone', group: 'head', a: on('jaw', 'chin', 668, 206), b: on('jaw', 'chin', 722, 214), ra: 22, rb: 16 },
+  { type: 'cone', group: 'head', fang: true, a: on('occiput', 'nose', 690, 184), b: on('occiput', 'nose', 744, 199), ra: 30, rb: 22 },
+  // lower jaw and chin carry the rust-brown beard (drawn as its own layer)
+  { type: 'cone', group: 'head', bart: true, a: on('jaw', 'chin', 676, 205), b: on('jaw', 'chin', 736, 208), ra: 25, rb: 21 },
+  { type: 'ell', group: 'head', bart: true, bone: ['occiput', 'nose'], c: [738, 210, 0], r: [22, 17, 22], tilt: .1 },
   // tail
   ...TAIL.slice(1).map((j, i) => ({ type: 'cone', group: 'body', a: { joint: TAIL[i] }, b: { joint: j }, ra: 18 - i * 1.3, rb: 18 - (i + 1) * 1.3 })),
   // legs
@@ -85,15 +87,20 @@ function placePoint(sk, p) {
   return placeOnBone(sk, p.bone, [p.at[0], p.at[1], p.z]);
 }
 
+/** Breathing: rib cage and belly grow by this share at full breath in. */
+export const ATEM_ANTEIL = .04;
+
 /** Volumes of a 3D skeleton (pose3d) in world coordinates. Ellipsoids carry
- * their three semi-axes as world vectors. */
-export function posedVolumes(sk) {
+ * their three semi-axes as world vectors. `atem` 0…1 = breathing in. */
+export function posedVolumes(sk, { atem = 0 } = {}) {
   return VOLUMES.map(v => {
-    if (v.type === 'cone') return { type: 'cone', group: v.group, a: placePoint(sk, v.a), b: placePoint(sk, v.b), ra: v.ra, rb: v.rb };
+    const w = 1 + ATEM_ANTEIL * atem * (v.atmen || 0);
+    if (v.type === 'cone') return { type: 'cone', group: v.group, bart: v.bart, fang: v.fang, a: placePoint(sk, v.a), b: placePoint(sk, v.b), ra: v.ra * w, rb: v.rb * w };
     const bn = sk.bones[`${v.bone[0]}>${v.bone[1]}`];
     const M = mulMM(bn.R, axisAngle([0, 0, 1], v.tilt));
-    const axes = [0, 1, 2].map(k => [M[0][k] * v.r[k], M[1][k] * v.r[k], M[2][k] * v.r[k]]);
-    return { type: 'ell', group: v.group, c: placeOnBone(sk, v.bone, v.c), axes };
+    const r = v.r.map((x, k) => (k ? x * w : x)); // breathing widens and deepens the chest
+    const axes = [0, 1, 2].map(k => [M[0][k] * r[k], M[1][k] * r[k], M[2][k] * r[k]]);
+    return { type: 'ell', group: v.group, bart: v.bart, c: placeOnBone(sk, v.bone, v.c), axes };
   });
 }
 export const posedFace = sk => Object.fromEntries(Object.entries(FACE).map(([k, p]) => [k, placePoint(sk, p)]));
