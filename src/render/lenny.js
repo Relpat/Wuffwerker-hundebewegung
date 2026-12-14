@@ -59,7 +59,8 @@ const fellWolke = (cmds, bogen) => wolke(points(cmds), bogen, { glaetten: false 
 let REF;
 const refs = () => REF ??= (() => {
   const p = generatePose({}, 0);
-  return { body: bodyWithoutHead(contourAt(p)), ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])) };
+  const body = bodyWithoutHead(contourAt(p)), { rumpf, rute } = splitTail(body, p.joints);
+  return { body, rumpf, rute, ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])) };
 })();
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const flach = ({ start, ende }) => start.y >= GROUND - 4 && ende.y >= GROUND - 4;
@@ -109,12 +110,11 @@ export const ATEM_PX = 6;
 const ATEM_POSE = { schlafen: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
 export const atemFuer = name => { const [tiefe, dauer] = ATEM_POSE[name] || [1, 3.2]; return { px: ATEM_PX * tiefe, dauer }; };
 
-/** Idle tail (Patrick 14.12.2026: the tail always moves a little, like
- * breathing): degrees the tail root lifts on the in-breath and sinks on the
- * out-breath. A tail on the floor (sit, down, asleep) only lifts. */
-const RUTE_POSE = { sitz: [5, 0], pfote: [5, 0], platz: [5, 0], schlafen: [3, 0], spielverbeugung: [7, 7], starr: [1.5, 1.5], angst: [2, 2] };
-export const ruteFuer = name => RUTE_POSE[name] || [5, 5];
-/** Tail angles (degrees) of a pose moved by `grad` at the root, a little less further out. */
+/** Idle tail (Patrick 14.12.2026): the tail always moves a little, on its
+ * own beat (not with the breath): degrees the root lifts and sinks, and the
+ * length of one swing in seconds. A tail on the floor only lifts. */
+const RUTE_POSE = { sitz: [5, 0, 3.6], pfote: [5, 0, 2.6], platz: [5, 0, 3.6], schlafen: [3, 0, 5.2], spielverbeugung: [8, 8, .7], starr: [1.5, 1.5, 3], angst: [2, 2, 1.6] };
+export const ruteFuer = name => { const [hoch, tief, dauer] = RUTE_POSE[name] || [5, 5, 2.6]; return { hoch, tief, dauer }; };
 export const ruteVersetzt = (grad0, grad) => grad0.map((g, i) => g + grad * ([1, .45, .2][i] ?? 0));
 
 /** Breathing curve over one breath (0…1): quick in, slow out, short pause. */
@@ -125,7 +125,14 @@ export const atemKurve = t => { t = ((t % 1) + 1) % 1; return t < .38 ? Math.sin
 function fell(cmds, bogen, art, ref, boden) {
   if (art === 'wolke') return fellWolke(cmds, bogen);
   const r = refs()[ref];
-  const layout = fellLayout(r, ref === 'body' ? s => koerperGroesse(bogen, s) : s => beinGroesse(bogen, s));
+  const n = r.length;
+  const groesse = {
+    body: s => koerperGroesse(bogen, s),
+    // the cut across the tail root carries no curls (it lies on the tail)
+    rumpf: s => s.index === n - 1 ? 0 : koerperGroesse(bogen, { ...s, index: s.index + TAIL_SET }),
+    rute: s => s.index >= n - 2 ? 0 : bogen * .5,
+  }[ref] ?? (s => beinGroesse(bogen, s));
+  const layout = fellLayout(r, groesse);
   return fellKante(cmds, layout, { stil: art, boden });
 }
 /** Plain SVG path data of contour commands; `reverse` is not needed for
@@ -140,6 +147,24 @@ export function bodyWithoutHead(cmds) {
   const [h0] = CONTOUR_REGIONS.head, [, j1] = CONTOUR_REGIONS.jaw;
   const jawEnd = cmds[j1].slice(-2);
   return [...cmds.slice(0, h0), ['L', ...jawEnd], ...cmds.slice(j1 + 1)];
+}
+
+/** The tail as its own part (Patrick 14.12.2026: the tail moves on its own,
+ * not with the breath). Takes the outline without head; returns the body cut
+ * straight across the tail root (tail set → where the tail meets the rump)
+ * and the tail, closed through a point inside the rump so its root hides
+ * behind the body. */
+const TAIL_SET = CONTOUR_REGIONS.tail[1];
+const TAIL_JOIN = CONTOUR_REGIONS.tailUnder[0] + 1 - (CONTOUR_REGIONS.jaw[1] - CONTOUR_REGIONS.head[0]);
+export function splitTail(cmds, joints) {
+  const end = i => cmds[i].slice(-2);
+  const a = end(TAIL_SET), b = end(TAIL_JOIN);
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], h = joints.hip;
+  const d = Math.hypot(h.x - m[0], h.y - m[1]) || 1;
+  const innen = [m[0] + (h.x - m[0]) / d * 26, m[1] + (h.y - m[1]) / d * 26];
+  const rumpf = [['M', ...a], ...cmds.slice(TAIL_SET + 1, TAIL_JOIN + 1), ['L', ...a]];
+  const rute = [['M', ...b], ...cmds.slice(TAIL_JOIN + 1).filter(c => c[0] !== 'Z'), ['L', ...cmds[0].slice(1)], ...cmds.slice(1, TAIL_SET + 1), ['L', ...innen], ['L', ...b]];
+  return { rumpf, rute };
 }
 
 /** Where the Baukasten head sits: nose tip, rotation, scale. The Baukasten
@@ -177,15 +202,19 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
 const LICHT = [5, -8];
 
 /** Lenny look as layers (data). */
-export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'kontur' } = {}) {
+export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'kontur', ruteEigen = schattierung === 'kontur' && fellArt !== 'wolke' } = {}) {
   const F = farben;
   const depth = camera?.depth || 0;
   const project = projector(camera || {});
   const far = farContours(pose), near = nearContours(pose);
-  const body = projectCommands(bodyWithoutHead(atmen(contourAt(pose), pose.joints, atem)), project, 0);
+  const ganz = bodyWithoutHead(atmen(contourAt(pose), pose.joints, atem));
+  const teile = ruteEigen ? splitTail(ganz, pose.joints) : null;
+  const body = projectCommands(teile ? teile.rumpf : ganz, project, 0);
+  const rute = teile && projectCommands(teile.rute, project, 0);
+  const koerperRef = teile ? 'rumpf' : 'body';
   const layers = [];
   // Soft ground shadow under the body, between the paws.
-  const xs = points(body).map(p => p[0]);
+  const xs = points(teile ? projectCommands(ganz, project, 0) : body).map(p => p[0]);
   const g = project(0, GROUND, depth / 2);
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
@@ -199,8 +228,14 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
     // crescent along belly, rear and the back of the legs that follows every
     // curl – a shadow of the form, no drawn stripe.
     const [lx, ly] = LICHT;
-    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body', GROUND), fill: F.fellSchatten });
-    layers.push({ name: 'koerper-licht', d: fell(body.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]), bogen, fellArt, 'body', GROUND + ly), fill: F.fell, clip: 'koerper' });
+    const licht = c => c.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]);
+    // The tail on its own behind the body (its root hides under the rump).
+    if (rute) {
+      layers.push({ name: 'rute', d: fell(rute, bogen, fellArt, 'rute', GROUND), fill: F.fellSchatten });
+      layers.push({ name: 'rute-licht', d: fell(licht(rute), bogen, fellArt, 'rute', GROUND + ly), fill: F.fell, clip: 'rute' });
+    }
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, koerperRef, GROUND), fill: F.fellSchatten });
+    layers.push({ name: 'koerper-licht', d: fell(licht(body), bogen, fellArt, koerperRef, GROUND + ly), fill: F.fell, clip: 'koerper' });
   } else {
     layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body', GROUND), fill: F.fell });
     // Near legs: a soft shade behind the lower leg (below elbow / stifle),
@@ -235,8 +270,8 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
  * anchor (wuffwerk: a => bausteine.lenny(a)); default is the stand-in head. */
 export function lennyGroup(pose, { kopf = ersatzKopf, farben = LENNY_FARBEN, id = 'l', ...opts } = {}) {
   const { layers, kopf: anker } = lennyLayers(pose, { farben, ...opts });
-  const body = layers.find(l => l.name === 'koerper');
-  let s = `<defs><clipPath id="${id}-koerper"><path d="${body.d}"/></clipPath></defs><g>`;
+  const clips = [...new Set(layers.map(l => l.clip).filter(Boolean))];
+  let s = `<defs>${clips.map(c => `<clipPath id="${id}-${c}"><path d="${layers.find(l => l.name === c).d}"/></clipPath>`).join('')}</defs><g>`;
   for (const l of layers) {
     if (l.ueberKopf) continue;
     if (l.ellipse) { s += `<ellipse cx="${l.ellipse.cx}" cy="${l.ellipse.cy}" rx="${l.ellipse.rx}" ry="${l.ellipse.ry}" fill="${l.fill}" fill-opacity="${l.opacity}"/>`; continue; }
