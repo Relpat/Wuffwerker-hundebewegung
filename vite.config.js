@@ -3,6 +3,13 @@ import { resolve } from 'node:path';
 
 // GitHub Pages serves project sites below /<repository>/.
 // Local development keeps the root path.
+// Build time and commit for the "Stand" line on the pose page (%VITE_STAND% in posen.html).
+const zeit = new Intl.DateTimeFormat('de-DE', {
+  timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short',
+}).format(new Date());
+const commit = (process.env.GITHUB_SHA || '').slice(0, 7);
+process.env.VITE_STAND = `Stand ${zeit} Uhr${commit ? ` · ${commit}` : ' · lokal'}`;
+
 // Two pages: the motion study (index) and the pose generator (posen, stage G4).
 export default defineConfig({
   base: process.env.GITHUB_PAGES === 'true'
