@@ -12,8 +12,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { PRESETS, pose } from '../src/poses/presets.js';
-import { lennyLayers, atemFuer, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
+import { PRESETS, pose, presetSpec } from '../src/poses/presets.js';
+import { tailFor } from '../src/poses/generator.js';
+import { SIT } from '../src/animation/poses.js';
+import { lennyLayers, atemFuer, ruteFuer, ruteVersetzt, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 import { ARTBOARD } from '../src/geometry/contour.js';
 
@@ -25,14 +27,25 @@ export function exportPosen() {
     // carry `atem` (path at full breath, same commands, so the website can
     // morph between them); the head moves by `atem.kopf` (dx, dy).
     const { px, dauer } = atemFuer(name);
+    // The tail moves on its own (Patrick 14.12.2026), with its own beat:
+    // tail layers carry `hoch` (lifted) and, if it may sink, `tief`.
+    const spec = presetSpec(name);
+    const grad0 = spec.basis === 'sitz' && !Array.isArray(spec.rute) ? SIT.tailAngles.map(r => r * 180 / Math.PI) : tailFor(spec.rute).map(r => r * 180 / Math.PI);
+    const { hoch, tief, dauer: ruteDauer } = ruteFuer(name);
     const ein = lennyLayers(pose(name), { atem: px });
+    const oben = lennyLayers(pose(name, 1, { rute: ruteVersetzt(grad0, hoch) }));
+    const unten = tief ? lennyLayers(pose(name, 1, { rute: ruteVersetzt(grad0, -tief) })) : null;
     const befehle = d => d.replace(/[^A-Za-z]/g, '');
+    const gleich = (l, e) => l.d && e?.d && e.d !== l.d && befehle(e.d) === befehle(l.d);
+    const von = (lay, l) => lay?.layers.find(x => x.name === l.name);
     for (const l of layers) {
-      const e = ein.layers.find(x => x.name === l.name);
-      if (l.d && e?.d && e.d !== l.d && befehle(e.d) === befehle(l.d)) l.atem = e.d;
+      if (l.name.startsWith('rute')) {
+        if (gleich(l, von(oben, l))) l.hoch = von(oben, l).d;
+        if (l.hoch && gleich(l, von(unten, l))) l.tief = von(unten, l).d;
+      } else if (gleich(l, von(ein, l))) l.atem = von(ein, l).d;
     }
     const atem = { dauer, kopf: [+(ein.kopf.x - kopf.x).toFixed(1), +(ein.kopf.y - kopf.y).toFixed(1)] };
-    posen[name] = { label: p.label, gruppe: p.gruppe, text: p.text, layers, kopf, atem };
+    posen[name] = { label: p.label, gruppe: p.gruppe, text: p.text, layers, kopf, atem, rute: { dauer: ruteDauer } };
   }
   return {
     hinweis: 'Erzeugt von Relpat/Wuffwerker-hundebewegung (scripts/export-baukasten.mjs). Nicht von Hand ändern.',

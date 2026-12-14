@@ -11,10 +11,10 @@ test('Lenny look: finite paths, no strokes (no outlines), depth order', () => {
   for (const n of NAMES) {
     const { layers, kopf } = lennyLayers(pose(n));
     const order = layers.map(l => l.name);
-    // shadow → far legs → body (shade colour) → lit body on top; the head comes last
-    assert.deepEqual(order.slice(0, 5), ['schatten', 'fern-hind', 'fern-front', 'koerper', 'koerper-licht'], n);
+    // shadow → far legs → tail (own part, behind the rump) → body (shade colour) → lit body on top; the head comes last
+    assert.deepEqual(order.slice(0, 7), ['schatten', 'fern-hind', 'fern-front', 'rute', 'rute-licht', 'koerper', 'koerper-licht'], n);
     // only the forearm in front of the head may follow (sleeping)
-    assert.ok(layers.slice(5).every(l => l.ueberKopf), n);
+    assert.ok(layers.slice(7).every(l => l.ueberKopf), n);
     const streifen = lennyLayers(pose(n), { schattierung: 'streifen' }).layers.map(l => l.name);
     assert.ok(streifen.indexOf('nah-front') > streifen.indexOf('koerper'), n);
     for (const l of layers) if (l.d) assert.ok(nums(l.d).every(Number.isFinite) && nums(l.d).length > 20, `${n}: ${l.name}`);
