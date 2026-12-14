@@ -108,7 +108,7 @@ export function straffen(anker, sign, { runden = 6, grenze = .2 } = {}) {
 
 /** Coat outline as SVG path data. `layout` from fellLayout (same command
  * structure as `cmds`). Curls bulge outwards in either winding direction. */
-export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6] } = {}) {
+export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6], boden } = {}) {
   const segs = segments(cmds);
   // anchors: [point, isCurlStart] – flat segments contribute their corners only
   let anker = [];
@@ -117,6 +117,10 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6] }
     if (!n) { anker.push({ p: s.pts[0], flach: true }); return; }
     for (let k = 0; k < n; k++) anker.push({ p: at(s, k / n), flach: false, id: s.index * 31 + k });
   });
+  // Lying on the floor: no curls below the floor, the coat lies flat on it.
+  if (Number.isFinite(boden)) {
+    anker = anker.map(a => ({ ...a, p: { x: a.p.x, y: Math.min(a.p.y, boden) } }));
+  }
   // counter-clockwise input: curls bulge to the other side
   const sign = flaeche(anker.map(a => [a.p.x, a.p.y])) < 0 ? -1 : 1;
   anker = straffen(anker, sign);
@@ -126,6 +130,14 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6] }
     const a = anker[i], b = anker[(i + 1) % anker.length];
     const dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, len = Math.hypot(dx, dy);
     if (a.flach || len < 1) { d += `L${r1(b.p.x)} ${r1(b.p.y)}`; continue; }
+    // On the floor: the curl would bulge into the ground, so it lies flat
+    // (still an arc, nearly straight, so the path keeps its commands).
+    const unten = -dx / len * sign > .5; // outward normal points down
+    if (Number.isFinite(boden) && unten && Math.max(a.p.y, b.p.y) >= boden - len * .6) {
+      const r = r1(len * 50);
+      d += `A${r} ${r} 0 0 ${sign > 0 ? 1 : 0} ${r1(b.p.x)} ${r1(b.p.y)}`;
+      continue;
+    }
     if (stil === 'locken') {
       const r = r1(len * (.6 + .12 * zufall(a.id)));
       d += `A${r} ${r} 0 0 ${sign > 0 ? 1 : 0} ${r1(b.p.x)} ${r1(b.p.y)}`;

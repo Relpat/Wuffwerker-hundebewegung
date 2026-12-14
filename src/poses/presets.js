@@ -39,6 +39,10 @@ function foreFold(amount) {
  * (for small folds at the end of a pose). */
 const relax = (amount, cmds) => cmds.map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: smooth((amount - .4) / .6) }));
 const R = CONTOUR_REGIONS;
+/** Hind leg swinging back into the sploot:
+ * the back of the thigh would fold over the buttock half way, so both are
+ * kept straight during the whole move. */
+const streckHinten = amount => [R.hind[1], R.tailUnder[0]].map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: smooth(amount / .4) }));
 
 export const PRESETS = Object.freeze({
   locker: {
@@ -103,10 +107,18 @@ export const PRESETS = Object.freeze({
     darstellung: { kopfZurueck: true, mimik: 'wegsehen' },
   },
   schlafen: {
-    label: 'Schlafen', gruppe: 'Ruhe', text: 'Im Platz, Kopf auf den Pfoten, Augen zu.',
-    basis: 'platz',
-    kopf: { hals: 30, kopf: -18 },
-    darstellung: { mimik: 'schlafen' },
+    label: 'Schlafen', gruppe: 'Ruhe',
+    text: 'Auf dem Bauch, Hinterbeine nach hinten und Vorderbeine nach vorn gestreckt, Kopf zwischen den Pfoten am Boden, Augen zu.',
+    // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
+    rumpf: { vorn: -125, hinten: -160 },
+    kopf: { hals: 64, kopf: -66 },
+    rute: [18, 28, 30, 12, 4, 2],
+    beine: {
+      vorn: { winkel: [48, 72, 0, 0, 6] },
+      hinten: { winkel: [158, 175, 180, 186] },
+    },
+    korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.belly[0], R.belly[1], R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(a)],
+    darstellung: { mimik: 'schlafen', beinVorKopf: true },
   },
 });
 
