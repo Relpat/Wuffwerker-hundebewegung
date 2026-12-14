@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
+import { execSync } from 'node:child_process';
 
 // GitHub Pages serves project sites below /<repository>/.
 // Local development keeps the root path.
@@ -8,7 +9,13 @@ const zeit = new Intl.DateTimeFormat('de-DE', {
   timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date());
 const commit = (process.env.GITHUB_SHA || '').slice(0, 7);
-process.env.VITE_STAND = `Stand ${zeit} Uhr${commit ? ` · ${commit}` : ' · lokal'}`;
+// Squash merges end their subject with "(#<n>)": that is the PR shown on the page.
+let pr = '';
+try {
+  const betreff = execSync('git log -1 --format=%s', { encoding: 'utf8' });
+  pr = betreff.match(/\(#(\d+)\)\s*$/)?.[1] ?? '';
+} catch { /* no git: leave the PR out */ }
+process.env.VITE_STAND = `Stand ${zeit} Uhr${pr ? ` · PR #${pr}` : ''}${commit ? ` · ${commit}` : ' · lokal'}`;
 
 // Two pages: the motion study (index) and the pose generator (posen, stage G4).
 export default defineConfig({
