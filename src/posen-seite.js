@@ -180,16 +180,6 @@ function ruhebewegung(t) {
   }
 }
 requestAnimationFrame(ruhebewegung);
-  if (spielt || t - letztes < 33) return;
-  letztes = t;
-  const aus = ruhig() || !$('#pg-atmen').checked || $('#pg-skelett').checked;
-  const { px, dauer } = atemFuer(name);
-  const neu = aus ? 0 : px * atemKurve(t / 1000 / dauer);
-  if (neu === atem && aus) return;
-  atem = neu;
-  $('#pg-stage').innerHTML = svgText();
-}
-requestAnimationFrame(atmen);
 
 baueRegler();
 waehle('locker');
