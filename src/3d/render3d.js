@@ -5,8 +5,12 @@
  * ears and face marks. Optional curly coat edge (formen.js wolke), so the
  * look can be judged against today's Lenny.
  */
-import { view } from './view.js';
+import { view, view as viewCam } from './view.js';
 import { posedVolumes, posedFace } from './volumes.js';
+import { pose3d, zOf as zOfName } from './skeleton3d.js';
+import { BONES, FAR_BONES } from '../skeleton/stand.js';
+
+const BONES_DRAW = [...BONES, ...FAR_BONES];
 import { project2d, outline } from './silhouette.js';
 import { wolke, flaeche } from '../render/formen.js';
 import { LENNY_FARBEN } from '../render/lenny.js';
@@ -17,9 +21,10 @@ const poly = pts => 'M' + pts.map(p => `${r1(p[0])} ${r1(p[1])}`).join('L') + 'Z
 const cw = pts => (flaeche(pts) < 0 ? pts.slice().reverse() : pts);
 
 /** Layers {name, fill, loops} of a pose for one camera. */
-export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14 } = {}) {
+export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d } = {}) {
   const cam = view({ yaw, pitch });
-  const shapes = project2d(posedVolumes(pose), cam);
+  const sk = pose3d(pose, dreh);
+  const shapes = project2d(posedVolumes(sk), cam);
   const of = g => shapes.filter(s => s.group === g);
   const ref = of('body')[0].d; // rib cage centre
   const depth = g => { const s = of(g); return s.reduce((a, b) => a + b.d, 0) / s.length; };
@@ -43,7 +48,7 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14 } = {}) {
   add('koerper', ['body', 'head', ...nearLegs], 'fell');
   for (const g of frontEars) add('ohr', [g], 'fellOhr');
   // face marks: visible when they turn towards the camera
-  const F = posedFace(pose), P = Object.fromEntries(Object.entries(F).map(([n, p]) => [n, cam.project(...p)]));
+  const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([n, p]) => [n, cam.project(...p)]));
   const marks = [];
   for (const e of ['eyeNear', 'eyeFar']) if (P[e].d < P.skull.d - 8) marks.push({ type: 'auge', x: P[e].x, y: P[e].y });
   if (P.nose.d < P.skull.d + 20) marks.push({ type: 'nase', x: P.nose.x, y: P.nose.y });
@@ -61,8 +66,8 @@ export function fitView(layers, rand = 40) {
   return [r1(x0), r1(y0), r1(Math.max(...xs) + rand - x0), r1(Math.max(...ys) + rand - y0)];
 }
 
-export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k } = {}) {
-  const { layers, marks, shadow } = layers3d(pose, { yaw, pitch, cell, k });
+export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k, dreh } = {}) {
+  const { layers, marks, shadow } = layers3d(pose, { yaw, pitch, cell, k, dreh });
   const vb = view === 'fit' ? fitView(layers) : view;
   const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B' };
   const C = look === 'grau' ? grau : farben;
@@ -81,5 +86,27 @@ export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, v
     else s += `<circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="9" fill="${farben.nase}"/>`;
   }
   if (title) s += `<text x="${vb[0] + 16}" y="${vb[1] + 34}" font-family="sans-serif" font-size="${r1(vb[2] / 24)}" font-weight="700" fill="#26334a">${title}</text>`;
+  return s + '</svg>';
+}
+
+/** Skeleton view (stage E1): faint body volumes and the 3D bones, drawn far
+ * to near. Near (right) legs dark, far (left) legs light, midline in between. */
+export function skeletonSvg(pose, { yaw = 0, pitch = 12, dreh = pose.dreh3d, view = [160, 40, 640, 500], title = '', volumen = true } = {}) {
+  const cam = viewCam({ yaw, pitch });
+  const sk = pose3d(pose, dreh);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(' ')}">`;
+  s += `<rect x="${view[0]}" y="${view[1]}" width="${view[2]}" height="${view[3]}" fill="#FBF6EE"/>`;
+  const g = [cam.project(200, 483, -120), cam.project(760, 483, -120), cam.project(760, 483, 120), cam.project(200, 483, 120)];
+  s += `<path d="${poly(g.map(p => [p.x, p.y]))}" fill="#EFE5D5"/>`;
+  if (volumen) {
+    const { layers } = layers3d(pose, { yaw, pitch, dreh, cell: 4 });
+    for (const l of layers) for (const loop of l.loops) s += `<path d="${poly(loop)}" fill="${l.fill === 'fell' ? '#E4DCD2' : '#D3CABF'}"/>`;
+  }
+  const P = Object.fromEntries(Object.entries(sk.pos).map(([n, p]) => [n, cam.project(...p)]));
+  const farbe = n => (/^far/.test(n) ? '#9DA9BC' : zOfName(n) ? '#26334A' : '#5C6B84');
+  const bones = BONES_DRAW.filter(([a, b]) => P[a] && P[b]).map(([a, b]) => ({ a, b, d: (P[a].d + P[b].d) / 2 })).sort((x, y) => y.d - x.d);
+  for (const { a, b } of bones) s += `<line x1="${r1(P[a].x)}" y1="${r1(P[a].y)}" x2="${r1(P[b].x)}" y2="${r1(P[b].y)}" stroke="${farbe(b)}" stroke-width="5" stroke-linecap="round"/>`;
+  for (const [n, p] of Object.entries(P).sort((x, y) => y[1].d - x[1].d)) s += `<circle cx="${r1(p.x)}" cy="${r1(p.y)}" r="5" fill="${n === 'nose' ? '#6B3B32' : farbe(n)}" stroke="#FBF6EE" stroke-width="1.5"/>`;
+  if (title) s += `<text x="${view[0] + 16}" y="${view[1] + 34}" font-family="sans-serif" font-size="${r1(view[2] / 24)}" font-weight="700" fill="#26334a">${title}</text>`;
   return s + '</svg>';
 }
