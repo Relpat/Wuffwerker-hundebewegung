@@ -1,54 +1,101 @@
-/** Stage E0 – a rig pose as flat SVG from any angle.
+/** A rig pose as flat SVG from any angle (stages E0, E3).
  *
- * Draw order follows depth: legs farther away than the rib cage are drawn
- * first and a little darker, then the body with the near legs, then the
- * ears and face marks. Optional curly coat edge (formen.js wolke), so the
- * look can be judged against today's Lenny.
+ * Depth without jumps (E3):
+ *  - Legs: every leg is drawn as the smooth union of body and leg, limited
+ *    to the leg's surroundings, so the joint to the body stays soft. A continuous
+ *    "side" value s per leg (turned towards / away from the camera, or
+ *    hidden behind the chest seen from the front) sets its colour: from the
+ *    darker far colour to the body colour, reaching the body colour at s = 0.
+ *    Exactly there it moves from behind the body to in front of it, so the
+ *    change of order cannot be seen.
+ *  - Ears: always drawn last, but hidden per grid point where a body
+ *    surface lies in front of the ear surface (depth test).
+ * Optional curly coat edge (formen.js wolke).
  */
 import { view, view as viewCam } from './view.js';
 import { posedVolumes, posedFace } from './volumes.js';
 import { pose3d, zOf as zOfName } from './skeleton3d.js';
 import { BONES, FAR_BONES } from '../skeleton/stand.js';
-
-const BONES_DRAW = [...BONES, ...FAR_BONES];
-import { project2d, outline } from './silhouette.js';
+import { project2d, makeGrid, fieldOn, contours } from './silhouette.js';
 import { wolke, flaeche } from '../render/formen.js';
 import { LENNY_FARBEN } from '../render/lenny.js';
 
+const BONES_DRAW = [...BONES, ...FAR_BONES];
 const r1 = v => Math.round(v * 10) / 10;
 const LEGS = ['near-front', 'near-hind', 'far-front', 'far-hind'];
 const poly = pts => 'M' + pts.map(p => `${r1(p[0])} ${r1(p[1])}`).join('L') + 'Z';
 const cw = pts => (flaeche(pts) < 0 ? pts.slice().reverse() : pts);
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Layers {name, fill, loops} of a pose for one camera. */
+/** Width of the colour ramp of a leg turning away (in units of s). */
+export const RAMPE = 0.6;
+/** A leg layer reaches this far from the leg (px): leg plus soft joint. */
+const REICHWEITE = 24;
+
+/** Continuous side value of a leg: > 0 in front of the body, < 0 behind.
+ * `flat` = depth difference leg − chest seen from eye level (so looking
+ * from above does not count the legs under the body as "behind"). */
+export function legSide(cam, flat, group) {
+  const side = (group.startsWith('far') ? -1 : 1) * cam.M[2][2];
+  const behind = Math.max(0, flat - 40) / 120;
+  return side - behind;
+}
+
+/** Layers {name, fill, loops} of a pose for one camera. `fill` is a colour
+ * key or {von, nach, t} (mix of two colour keys). */
 export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d } = {}) {
   const cam = view({ yaw, pitch });
   const sk = pose3d(pose, dreh);
   const shapes = project2d(posedVolumes(sk), cam);
   const of = g => shapes.filter(s => s.group === g);
-  const ref = of('body')[0].d; // rib cage centre
   const depth = g => { const s = of(g); return s.reduce((a, b) => a + b.d, 0) / s.length; };
-  // A leg is "far" when it lies on the side turned away from the camera, or
-  // clearly behind the rib cage (hind legs seen from the front).
-  const side = g => (g.startsWith('far') ? 1 : -1) * cam.M[2][2];
-  // (E0 rule of thumb; real per-part depth sorting is stage E3)
-  const frontal = Math.abs(cam.M[2][2]) < .5;
-  const farLegs = LEGS.filter(g => side(g) > .05 || (frontal && depth(g) > ref + 40)), nearLegs = LEGS.filter(g => !farLegs.includes(g));
-  const headD = depth('head');
-  const ears = ['ear-near', 'ear-far'].map(g => ({ g, d: depth(g) }));
-  const backEars = ears.filter(e => e.d > headD).map(e => e.g), frontEars = ears.filter(e => e.d <= headD).map(e => e.g);
+  const grid = makeGrid(shapes, { cell, k });
+  const body = fieldOn(grid, [...of('body'), ...of('head')]);
+  const n = body.length;
   const out = [];
-  const add = (name, groups, fill) => {
-    const s = shapes.filter(x => groups.includes(x.group));
-    if (s.length) out.push({ name, fill, loops: outline(s, { cell, k }).map(cw) });
-  };
-  // the far legs are blended among themselves only, each pair separately
-  for (const g of farLegs) add('fern-' + g, [g], 'fellFern');
-  for (const g of backEars) add('ohr-hinten', [g], 'fellOhrDunkel');
-  add('koerper', ['body', 'head', ...nearLegs], 'fell');
-  for (const g of frontEars) add('ohr', [g], 'fellOhr');
-  // face marks: visible when they turn towards the camera
-  const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([n, p]) => [n, cam.project(...p)]));
+  const push = (name, fill, f) => out.push({ name, fill, loops: contours(f, grid).map(cw) });
+
+  // legs: union with the body, cut back inside it
+  // depth of every leg behind the chest, from eye level
+  const eye = view({ yaw, pitch: 0 });
+  const flatDepth = g => { const v = posedVolumes(sk).filter(x => x.group === g); return v.reduce((a, x) => a + eye.project(...(x.c || x.a)).d, 0) / v.length; };
+  const chestFlat = eye.project(...posedVolumes(sk).find(x => x.group === 'body').c).d;
+  const legs = LEGS.map(g => {
+    const s = legSide(cam, flatDepth(g) - chestFlat, g), t = s >= 0 ? 1 : smooth(-RAMPE, 0, s);
+    const f = fieldOn(grid, of(g)), u = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const b = body[i], l = f[i];
+      const h = Math.max(k - Math.abs(b - l), 0) / k, un = Math.max(Math.min(b, l) - h * h * k * .25, l - REICHWEITE);
+      // behind the body the leg is drawn alone; the soft joint grows in as it turns to the front
+      u[i] = l + (un - l) * t;
+    }
+    return { g, u, s, d: depth(g), t };
+  });
+  const legFill = l => (l.t >= 1 ? 'fell' : { von: 'fellFern', nach: 'fell', t: l.t });
+  const byDepth = (a, b) => b.d - a.d;
+  for (const l of legs.filter(l => l.s < 0).sort(byDepth)) push('bein-' + l.g, legFill(l), l.u);
+  push('koerper', 'fell', body);
+  for (const l of legs.filter(l => l.s >= 0).sort(byDepth)) push('bein-' + l.g, legFill(l), l.u);
+
+  // ears: hidden where the body covers them with a surface in front of the
+  // ear surface (depth test per grid point)
+  const occluders = [...of('body'), ...of('head')];
+  const bodyDepth = (x, y) => { let d = Infinity; for (const o of occluders) { const z = o.depthAt(x, y); if (z < d) d = z; } return d; };
+  const skull = of('head').find(s => s.type === 'ell');
+  for (const g of ['ear-far', 'ear-near'].sort((a, b) => depth(b) - depth(a))) {
+    const ear = of(g)[0], e = fieldOn(grid, [ear]), v = new Float32Array(n);
+    for (let j = 0, i = 0; j < grid.ny; j++) for (let x = 0; x < grid.nx; x++, i++) {
+      if (e[i] > cell * 2) { v[i] = e[i]; continue; }
+      const px = grid.x0 + x * grid.cell, py = grid.y0 + j * grid.cell;
+      const de = ear.depthAt(px, py), db = bodyDepth(px, py);
+      const delta = Math.max(-60, Math.min(60, (Number.isNaN(de) ? ear.d : de) - db));
+      v[i] = Math.max(e[i], Math.min(-body[i], delta));
+    }
+    const t = smooth(-30, 30, skull.d - ear.d); // turned towards the camera = lighter
+    push(g === 'ear-near' ? 'ohr' : 'ohr-hinten', { von: 'fellOhrDunkel', nach: 'fellOhr', t }, v);
+  }
+  // face marks: visible when they turn towards the camera (stage E5 makes them soft)
+  const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([nm, p]) => [nm, cam.project(...p)]));
   const marks = [];
   for (const e of ['eyeNear', 'eyeFar']) if (P[e].d < P.skull.d - 8) marks.push({ type: 'auge', x: P[e].x, y: P[e].y });
   if (P.nose.d < P.skull.d + 20) marks.push({ type: 'nase', x: P.nose.x, y: P.nose.y });
@@ -57,6 +104,14 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = p
   const shadow = { x: g0.x, y: g0.y, rx: 150 * Math.abs(Math.cos(yaw * Math.PI / 180)) + 60 * Math.abs(Math.sin(yaw * Math.PI / 180)), ry: 14 + 40 * Math.sin(pitch * Math.PI / 180) };
   return { layers: out, marks, shadow, cam };
 }
+
+/** Mix of two #rrggbb colours. */
+export function mischen(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const A = p(a), B = p(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const farbe = (C, fill) => (typeof fill === 'string' ? C[fill] : mischen(C[fill.von], C[fill.nach], fill.t));
 
 /** Bounding box of all outlines, with a margin (for stills). */
 export function fitView(layers, rand = 40) {
@@ -75,9 +130,9 @@ export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, v
   s += `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#FBF6EE"/>`;
   s += `<ellipse cx="${r1(shadow.x)}" cy="${r1(shadow.y)}" rx="${r1(shadow.rx)}" ry="${r1(shadow.ry)}" fill="#EFE5D5"/>`;
   for (const l of layers) {
-    const fill = C[l.fill];
+    const fill = farbe(C, l.fill);
     for (const loop of l.loops) {
-      const d = look === 'lenny' ? wolke(loop, l.name.startsWith('ohr') ? 10 : bogen, { glaetten: false }) : poly(loop);
+      const d = look === 'lenny' && loop.length > 8 ? wolke(loop, l.name.startsWith('ohr') ? 10 : bogen, { glaetten: false }) : poly(loop);
       s += `<path d="${d}" fill="${fill}"/>`;
     }
   }
@@ -100,7 +155,7 @@ export function skeletonSvg(pose, { yaw = 0, pitch = 12, dreh = pose.dreh3d, vie
   s += `<path d="${poly(g.map(p => [p.x, p.y]))}" fill="#EFE5D5"/>`;
   if (volumen) {
     const { layers } = layers3d(pose, { yaw, pitch, dreh, cell: 4 });
-    for (const l of layers) for (const loop of l.loops) s += `<path d="${poly(loop)}" fill="${l.fill === 'fell' ? '#E4DCD2' : '#D3CABF'}"/>`;
+    for (const l of layers) for (const loop of l.loops) s += `<path d="${poly(loop)}" fill="${l.name === 'koerper' || l.fill === 'fell' ? '#E4DCD2' : '#D3CABF'}"/>`;
   }
   const P = Object.fromEntries(Object.entries(sk.pos).map(([n, p]) => [n, cam.project(...p)]));
   const farbe = n => (/^far/.test(n) ? '#9DA9BC' : zOfName(n) ? '#26334A' : '#5C6B84');
