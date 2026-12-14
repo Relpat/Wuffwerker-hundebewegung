@@ -116,7 +116,13 @@ function solveLeg(kind, root, spec = {}, bindPaw, s) {
 
 /** Builds the rig pose for a spec at `amount` (0 = stand, 1 = full pose). */
 export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND } = {}) {
-  const s = smooth(amount);
+  // A number blends every part together (smoothed); an object
+  // { rumpf, kopf, rute } gives each part its own, already eased amount
+  // (timing.js), so parts can move one after the other and overshoot.
+  const getrennt = typeof amount === 'object';
+  const s = getrennt ? amount.rumpf ?? 1 : smooth(amount);
+  const sK = getrennt ? amount.kopf ?? s : s, sT = getrennt ? amount.rute ?? s : s;
+  if (getrennt) amount = clamp(s, 0, 1);
   const t = spec.rumpf || {}, k = spec.kopf || {}, legs = spec.beine || {};
   const angles = {};
   const add = (j, v) => { if (v) angles[j] = (angles[j] || 0) + v; };
@@ -124,15 +130,15 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
   add('spine', (t.ruecken || 0) * DEG * s);
   add('pelvis', (t.becken || 0) * DEG * s);
   const tail = tailFor(spec.rute), tail0 = tailFor(null);
-  TAIL_JOINTS.forEach((j, i) => add(j, lerp(tail0[i], tail[i], s)));
+  TAIL_JOINTS.forEach((j, i) => add(j, lerp(tail0[i], tail[i], sT)));
   const scap = { x: JOINTS.scapula[0] + (t.vor || 0) * s, y: JOINTS.scapula[1] - (t.vorn || 0) * s };
   const hipY = JOINTS.hip[1] - (t.hinten || 0) * s;
   // Solve without the neck first (the neck does not move the pivots), then
   // let the neck keep its carriage against the trunk pitch.
   const root = solveTrunk(angles, scap, hipY);
-  add('withers', -root.pitch + (k.hals || 0) * DEG * s);
-  add('occiput', (k.kopf || 0) * DEG * s);
-  const trunk = { ...root, angles, jawOpen: (k.maul || 0) * DEG * s };
+  add('withers', -root.pitch + (k.hals || 0) * DEG * sK);
+  add('occiput', (k.kopf || 0) * DEG * sK);
+  const trunk = { ...root, angles, jawOpen: Math.max(0, (k.maul || 0) * DEG * sK) };
   const joints = posedTrunk(trunk, FAR_BIND);
   let error = 0;
   for (const side of ['', 'far']) {

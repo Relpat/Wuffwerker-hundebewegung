@@ -20,6 +20,8 @@ import { farContours, nearContours } from '../geometry/far-limbs.js';
 import { projector, projectCommands, DEFAULT_VIEW } from './camera.js';
 import { wolke, flaeche } from './formen.js';
 import { ARTBOARD } from '../geometry/contour.js';
+import { fellKante, fellLayout } from './fell.js';
+import { generatePose } from '../poses/generator.js';
 
 /** Lenny's colours, same values as wuffwerk site/illustrationen/stil.mjs. */
 export const LENNY_FARBEN = Object.freeze({
@@ -50,7 +52,38 @@ function points(cmds, steps = 8) {
 }
 
 /** Bumpy coat outline around a contour. `bogen` = distance of the curls. */
-const fell = (cmds, bogen) => wolke(points(cmds), bogen, { glaetten: false });
+const fellWolke = (cmds, bogen) => wolke(points(cmds), bogen, { glaetten: false });
+
+/** Reference outlines (stand) for the anchored coat edge: they fix how many
+ * curls sit on every outline segment, so the curls do not slide. */
+let REF;
+const refs = () => REF ??= (() => {
+  const p = generatePose({}, 0);
+  return { body: bodyWithoutHead(contourAt(p)), ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])) };
+})();
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const flach = ({ start, ende }) => start.y >= GROUND - 4 && ende.y >= GROUND - 4;
+/** Curl spacing by height on a leg: big at the thigh, small at the paw. */
+const beinGroesse = (b, s) => flach(s) ? 0 : b * (.85 - .35 * clamp01((s.mitte.y - 330) / 120));
+const HEAD_CMDS = CONTOUR_REGIONS.jaw[1] - CONTOUR_REGIONS.head[0];
+/** Curl spacing on the body outline (without head) by body part. */
+function koerperGroesse(b, s) {
+  const i = s.index <= CONTOUR_REGIONS.neck[1] ? s.index : s.index === CONTOUR_REGIONS.head[0] ? -1 : s.index + HEAD_CMDS;
+  const R = CONTOUR_REGIONS, in_ = ([a, z]) => i >= a && i <= z;
+  if (in_(R.tail) || in_(R.tailUnder)) return b * .5;
+  if (in_(R.front) || in_(R.hind)) return beinGroesse(b, s);
+  if (in_(R.back)) return b;
+  return b * .85;
+}
+
+/** Coat edge of an outline. `art`: 'wolke' (old edge, curls slide),
+ * 'locken' or 'straehnen' (anchored, fell.js). */
+function fell(cmds, bogen, art, ref) {
+  if (art === 'wolke') return fellWolke(cmds, bogen);
+  const r = refs()[ref];
+  const layout = fellLayout(r, ref === 'body' ? s => koerperGroesse(bogen, s) : s => beinGroesse(bogen, s));
+  return fellKante(cmds, layout, { stil: art });
+}
 /** Plain SVG path data of contour commands; `reverse` is not needed for
  * evenodd, the flag only documents that the second path cuts the first. */
 const pathData = cmds => cmds.map(([op, ...p]) => op + p.map(r1).join(' ')).join('');
@@ -97,7 +130,7 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
 }
 
 /** Lenny look as layers (data). */
-export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, bogen = 34 } = {}) {
+export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'wolke', bogen = fellArt === 'wolke' ? 34 : 20 } = {}) {
   const F = farben;
   const depth = camera?.depth || 0;
   const project = projector(camera || {});
@@ -110,8 +143,8 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
   // Far legs: same shape as the near ones, darker coat (depth by colour, not size).
-  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fell(projectCommands(far[k], project, depth), bogen * .7), fill: F.fellFern });
-  layers.push({ name: 'koerper', d: fell(body, bogen), fill: F.fell });
+  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k), fill: F.fellFern });
+  layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fell });
   // Near legs: a soft shade along their back edge, inside the body only,
   // so legs folded against the chest or belly stay readable without a line.
   // Near legs: a soft shade behind the lower leg (below elbow / stifle),
