@@ -133,14 +133,20 @@ export function pose3d(pose, dreh = {}) {
   }
   // tail sideways
   for (let i = 0; i < 5; i++) turn(sk, TAIL[i], upAxis(sk, TAIL[i], TAIL[i + 1]), rad(rute) / 5, TAIL.slice(i + 1));
-  // head roll about the skull axis
-  if (kopfNeigen) turn(sk, 'occiput', sub(sk.pos.nose, sk.pos.occiput), rad(kopfNeigen), ['nose', 'jaw', 'chin']);
   // neck and head turn
   const neck = [['neckBase', 'neckMid', .4], ['neckMid', 'occiput', .3], ['occiput', 'nose', .3]];
   for (const [p, q, share] of neck) {
     const rest = ['neckMid', ...HEAD].slice(['neckBase', 'neckMid', 'occiput'].indexOf(p));
     turn(sk, p, upAxis(sk, p, q), rad(kopfDrehen) * share, rest.filter(n => n !== p));
   }
+  // the steep neck bends sideways, which would also roll the head; a dog keeps
+  // its head level when it turns it (E5): roll back until the ears are level
+  if (kopfDrehen) {
+    const a = norm(sub(sk.pos.nose, sk.pos.occiput)), l = mulMV(sk.bones['occiput>nose'].R, [0, 0, 1]);
+    turn(sk, 'occiput', a, Math.atan(-l[1] / cross(a, l)[1]), ['nose', 'jaw', 'chin']);
+  }
+  // head roll about the skull axis
+  if (kopfNeigen) turn(sk, 'occiput', sub(sk.pos.nose, sk.pos.occiput), rad(kopfNeigen), ['nose', 'jaw', 'chin']);
   // lateral bend of the back: the rear part swings round the thorax
   const rear = ['spine', 'lumbar', 'pelvis', ...TAIL, 'ilium', 'ischium', ...HIND_ALL];
   for (const [p, q, share] of [['thorax', 'spine', .4], ['spine', 'lumbar', .3], ['lumbar', 'pelvis', .3]]) {
