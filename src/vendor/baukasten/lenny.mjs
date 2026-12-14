@@ -27,6 +27,8 @@ export const mimiken = {
 const lennyKeys = {
   'l-blinzeln': '0%,90%,100%{transform:scaleY(1)}94%{transform:scaleY(.1)}',
   'l-schnuppern': '0%,30%,100%{transform:none}4%,12%,20%{transform:translate(-1px,-3px) scale(1.07,.95)}8%,16%,24%{transform:none}',
+  // leises Riechen, läuft dauerhaft wie das Atmen (Patrick 14.12.2026)
+  'l-riechen': '0%,40%,100%{transform:none}6%,16%{transform:translate(-.5px,-1.5px) scale(1.035,.975)}11%{transform:none}',
   'l-ohr-zucken': '0%,70%,86%,100%{transform:none}74%{transform:rotate(-7deg)}78%{transform:rotate(4deg)}82%{transform:rotate(-3deg)}',
   'l-ohr-wippen': '0%,100%{transform:rotate(-4deg)}50%{transform:rotate(6deg)}',
   'l-ohr-spitzen': '0%,55%,100%{transform:none}62%,82%{transform:translate(-2px,-7px) rotate(-6deg)}',
@@ -50,7 +52,7 @@ const lennyRegeln = {
   '.h-rute': 'transform-box:fill-box;transform-origin:0% 100%',
   // freundlich: blinzelt, rümpft ab und zu die Nase, zuckt mit dem Ohr
   '.l-a-freundlich,.l-a-neugierig,.l-a-konzentriert': 'animation:l-blinzeln 4.6s infinite',
-  '.l-n-freundlich': 'animation:l-schnuppern 5.2s 1s infinite',
+  '.l-n-freundlich,.l-n-hundeblick,.l-n-wegsehen': 'animation:l-riechen 4.4s 1s infinite',
   '.l-o-freundlich': 'animation:l-ohr-zucken 6.4s 2s infinite',
   // freude: Ohren wippen, Zunge hechelt, Kopf nickt leicht
   '.l-o-freude': 'animation:l-ohr-wippen .9s ease-in-out infinite',
@@ -78,9 +80,11 @@ const lennyRegeln = {
   '.l-k-schlafen': 'animation:l-atmen 4s ease-in-out infinite',
   '.l-o-schlafen': 'animation:l-ohr-sinken 4s ease-in-out infinite',
 }
-// Lenny bewegt sich ein paar Sekunden lang und kommt dann zur Ruhe. Endlose Animationen lassen den Browser
-// jedes Bild neu zeichnen, das ruckelt am Handy (Patrick 30.10.2026). Wird ein Bild wieder sichtbar, spielt es neu.
-const begrenzt = r => r.replace(/(\d*\.?\d+)s([^,]*?)infinite/, (_, dauer, rest) => `${dauer}s${rest}${Math.max(2, Math.round(6 / Number(dauer)))}`)
+// Lenny bewegt sich ein paar Sekunden lang und kommt dann zur Ruhe (Patrick 30.10.2026, damals ruckelte es am Handy).
+// Blinzeln und Riechen laufen dauerhaft wie das Atmen (Patrick 14.12.2026): Seit die bewegten Bilder als <object>
+// eingebunden sind, kosten sie kaum noch Rechenzeit.
+const dauerhaft = r => /l-(blinzeln|riechen|schnuppern)\b/.test(r)
+const begrenzt = r => dauerhaft(r) ? r : r.replace(/(\d*\.?\d+)s([^,]*?)infinite/, (_, dauer, rest) => `${dauer}s${rest}${Math.max(2, Math.round(6 / Number(dauer)))}`)
 for (const sel of Object.keys(lennyRegeln)) lennyRegeln[sel] = begrenzt(lennyRegeln[sel])
 export const lennyBewegung = Object.entries(lennyKeys).map(([n, k]) => `@keyframes ${n}{${k}}`).join('')
   + Object.entries(lennyRegeln).filter(([sel, r]) => !r.startsWith('animation')).map(([sel, r]) => `${sel}{${r}}`).join('')

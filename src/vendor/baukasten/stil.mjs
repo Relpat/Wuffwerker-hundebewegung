@@ -28,6 +28,7 @@ export const farben = {
   traube: '#7E5A9B',
   traubeHell: '#A487C0',
   kuerbisDunkel: '#C46A22',
+  gold: '#F2C94C',
   wasser: '#8EB4CF',
   wasserDunkel: '#6E96B4',
   nacht: '#34406A',
