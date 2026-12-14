@@ -129,7 +129,8 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6], 
   for (let i = 0; i < anker.length; i++) {
     const a = anker[i], b = anker[(i + 1) % anker.length];
     const dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, len = Math.hypot(dx, dy);
-    if (a.flach || len < 1) { d += `L${r1(b.p.x)} ${r1(b.p.y)}`; continue; }
+    // (very short curls stay arcs too, so frames keep the same commands)
+    if (a.flach) { d += `L${r1(b.p.x)} ${r1(b.p.y)}`; continue; }
     // On the floor: the curl would bulge into the ground, so it lies flat
     // (still an arc, nearly straight, so the path keeps its commands).
     const unten = -dx / len * sign > .5; // outward normal points down
