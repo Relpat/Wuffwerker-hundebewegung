@@ -110,11 +110,13 @@ export const PRESETS = Object.freeze({
     label: 'Schlafen', gruppe: 'Ruhe',
     text: 'Auf dem Bauch, Hinterbeine nach hinten und Vorderbeine nach vorn gestreckt, Kopf zwischen den Pfoten am Boden, Augen zu.',
     // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
-    rumpf: { vorn: -125, hinten: -160 },
+    // Shoulder blade slides down and back over the ribs, so the withers do
+    // not stand up as a hump (Patrick 14.12.2026).
+    rumpf: { vorn: -125, hinten: -160, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
-      vorn: { winkel: [48, 72, 0, 0, 6] },
+      vorn: { winkel: [30, 50, 0, 0, 6] },
       hinten: { winkel: [158, 175, 180, 186] },
     },
     korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.belly[0], R.belly[1], R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(a)],

@@ -9,6 +9,8 @@
  *                         hip in px (positive = up). The trunk root and pitch
  *                         are solved so both pivots land exactly there.
  *          vor            shift of the shoulder pivot forwards in px.
+ *          schulterblatt [dx, dy]  slide of the shoulder blade over the
+ *                         ribs in px (it has no joint to the trunk).
  *          lende, ruecken, becken
  *                         flexion of the loin (lumbar), the thoracolumbar spine
  *                         and the pelvis (tuck), in degrees.
@@ -140,6 +142,11 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
   add('occiput', (k.kopf || 0) * DEG * sK);
   const trunk = { ...root, angles, jawOpen: Math.max(0, (k.maul || 0) * DEG * sK) };
   const joints = posedTrunk(trunk, FAR_BIND);
+  // Shoulder blade slides over the ribs ([dx, dy] px, e.g. down when lying
+  // with the forelegs stretched); the legs hang from the moved pivot.
+  const gleit = { x: (t.schulterblatt?.[0] || 0) * s, y: (t.schulterblatt?.[1] || 0) * s };
+  joints.scapulaGleit = gleit;
+  for (const n of ['scapula', 'farScapula']) joints[n] = { x: joints[n].x + gleit.x, y: joints[n].y + gleit.y };
   let error = 0;
   for (const side of ['', 'far']) {
     const n = j => side ? far(j) : j;
