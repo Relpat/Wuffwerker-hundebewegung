@@ -83,6 +83,29 @@ export function fellLayout(ref, groesse) {
   return l;
 }
 
+/** Skin does not crease into a point: sharp inward corners of the skinned
+ * outline (flank fold, tail root, folded hind leg) are pulled towards the
+ * line between their neighbours, a few times, so the coat bridges the fold
+ * like skin over a gap (Patrick 14.12.2026). Convex parts stay as they are. */
+export function straffen(anker, sign, { runden = 6, grenze = .2 } = {}) {
+  let a = anker.map(x => ({ ...x }));
+  const n = a.length;
+  for (let r = 0; r < runden; r++) {
+    const neu = a.map((q, i) => {
+      if (q.flach) return q;
+      const p = a[(i - 1 + n) % n].p, c = a[(i + 1) % n].p;
+      const ux = q.p.x - p.x, uy = q.p.y - p.y, vx = c.x - q.p.x, vy = c.y - q.p.y;
+      const lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
+      const knick = (ux * vy - uy * vx) / (lu * lv) * sign; // < 0: inward corner
+      if (knick > -grenze) return q;
+      const m = { x: (p.x + c.x) / 2, y: (p.y + c.y) / 2 };
+      return { ...q, p: { x: q.p.x + (m.x - q.p.x) * .6, y: q.p.y + (m.y - q.p.y) * .6 } };
+    });
+    a = neu;
+  }
+  return a;
+}
+
 /** Coat outline as SVG path data. `layout` from fellLayout (same command
  * structure as `cmds`). Curls bulge outwards in either winding direction. */
 export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6] } = {}) {
@@ -96,6 +119,7 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6] }
   });
   // counter-clockwise input: curls bulge to the other side
   const sign = flaeche(anker.map(a => [a.p.x, a.p.y])) < 0 ? -1 : 1;
+  anker = straffen(anker, sign);
   const [hx, hy] = richtung, hl = Math.hypot(hx, hy);
   let d = `M${r1(anker[0].p.x)} ${r1(anker[0].p.y)}`;
   for (let i = 0; i < anker.length; i++) {
