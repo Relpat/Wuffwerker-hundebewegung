@@ -3,7 +3,7 @@
  * amount, overrides)` builds it. Overrides are merged one level deep, so a
  * scene can say e.g. { rute: 'happy' } or { kopf: { hals: 20 } }.
  */
-import { generatePose } from './generator.js';
+import { generatePose, tailFor } from './generator.js';
 import { sitPose, SIT } from '../animation/poses.js';
 import { CONTOUR_REGIONS } from '../geometry/contour.js';
 
@@ -147,6 +147,14 @@ export function presetSpec(name, overrides = {}) {
   spec.basis = p.basis === 'sitz' ? 'sitz' : undefined;
   if (base.korrekturen && !own.korrekturen) spec.korrekturen = base.korrekturen;
   return spec;
+}
+
+/** Tail angles (degrees) the pose starts from, for the idle tail swing:
+ * the sit's own tail unless angles are given, else the named expression. */
+export function ruteGrad(name, overrides = {}) {
+  const spec = presetSpec(name, overrides);
+  if (Array.isArray(spec.rute)) return spec.basis === 'sitz' ? SIT.tailAngles.map((r, i) => spec.rute[i] ?? r / DEG) : tailFor(spec.rute).map(r => r / DEG);
+  return (spec.basis === 'sitz' ? SIT.tailAngles : tailFor(spec.rute)).map(r => r / DEG);
 }
 
 /** Builds a preset pose. The sit and poses built on it use the approved

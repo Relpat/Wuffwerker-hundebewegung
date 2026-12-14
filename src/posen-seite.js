@@ -1,9 +1,9 @@
 /** G4 – Posen-Generator im Browser: Presets, Regler, Lenny-Look, SVG-Download.
  * Reines DOM + SVG, kein PixiJS. Der Kopf ist der Baukasten-Kopf von
  * wuffwerker.de (src/vendor/baukasten, scripts/sync-baukasten.mjs). */
-import { PRESETS, pose, presetSpec } from './poses/presets.js';
+import { PRESETS, pose, presetSpec, ruteGrad } from './poses/presets.js';
 import { EXPRESSIONS } from './animation/tail.js';
-import { lennyGroup, atemFuer, atemKurve, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
+import { lennyGroup, atemFuer, atemKurve, ruteFuer, ruteVersetzt, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
 import { ablauf } from './poses/timing.js';
 import { poseSvg } from '../scripts/svg.mjs';
 import { lennyKopf, mimiken, lennyBewegung } from './vendor/baukasten/lenny.mjs';
@@ -31,6 +31,7 @@ let name = 'locker';
 let aenderungen = {};
 let anteil = 1;
 let atem = 0;
+let rute = 0; // idle tail swing in degrees, own beat (Patrick 14.12.2026)
 const ruhig = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Werte des Presets plus Änderungen, für die Regler. */
@@ -61,7 +62,7 @@ function baueRegler() {
   $('#pg-mimik').innerHTML = '<option value="">wie die Pose</option>' + Object.entries(mimiken).map(([k, m]) => `<option value="${k}">${k} – ${m.text}</option>`).join('');
   $('#pg-rute').addEventListener('change', e => { setze('rute', e.target.value); });
   $('#pg-mimik').addEventListener('change', e => { setze('darstellung', e.target.value ? { ...(presetSpec(name).darstellung || {}), mimik: e.target.value } : undefined); });
-  for (const id of ['#pg-fell', '#pg-skelett']) $(id).addEventListener('change', zeichne);
+  for (const id of ['#pg-fell', '#pg-skelett', '#pg-rute-an', '#pg-kopf-an']) $(id).addEventListener('change', zeichne);
   $('#pg-anteil').addEventListener('input', e => { anteil = +e.target.value; zeichne(); });
   $('#pg-zurueck').addEventListener('click', () => waehle(name));
   $('#pg-svg').addEventListener('click', herunterladen);
@@ -89,7 +90,7 @@ const kopf = dunkel => a => {
 };
 
 function svgText() {
-  const p = pose(name, anteil, aenderungen);
+  const p = pose(name, anteil, rute ? { ...aenderungen, rute: ruteVersetzt(ruteGrad(name, aenderungen), rute) } : aenderungen);
   if ($('#pg-skelett').checked) return poseSvg(p, { view: VIEW });
   const dunkel = $('#pg-fell').value === 'dunkel';
   const [vx, vy, vw, vh] = VIEW;
@@ -116,9 +117,9 @@ function zeichne() {
 }
 
 function herunterladen() {
-  const vorher = atem; atem = 0;
+  const vorher = [atem, rute]; atem = 0; rute = 0;
   const blob = new Blob([svgText()], { type: 'image/svg+xml' });
-  atem = vorher;
+  [atem, rute] = vorher;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `lenny-${name}.svg`;
@@ -152,11 +153,33 @@ function abspielen() {
   requestAnimationFrame(schritt);
 }
 
-/** Atmen (6 px, je Pose eigenes Tempo), etwa 30 Bilder je Sekunde, nicht
- * bei „Bewegung reduzieren“ oder im Skelett-Modus. */
+/** Idle motion like on the website: breathing (6 px, own pace per pose),
+ * the tail on its own beat, blinking and sniffing (CSS of the head). About
+ * 30 frames a second; off with „Bewegung reduzieren“ or in skeleton mode.
+ * The picture is rebuilt each frame, so the head's CSS animations are set
+ * to the page clock, else they would restart every frame. */
 let letztes = 0;
-function atmen(t) {
-  requestAnimationFrame(atmen);
+function ruhebewegung(t) {
+  requestAnimationFrame(ruhebewegung);
+  if (spielt || t - letztes < 33) return;
+  letztes = t;
+  const skelett = $('#pg-skelett').checked, still = ruhig() || skelett;
+  const { px, dauer } = atemFuer(name);
+  const r = ruteFuer(name);
+  const neuAtem = still || !$('#pg-atmen').checked ? 0 : px * atemKurve(t / 1000 / dauer);
+  const welle = Math.sin(2 * Math.PI * t / 1000 / r.dauer);
+  const neuRute = still || !$('#pg-rute-an').checked ? 0 : welle >= 0 ? r.hoch * welle : r.tief * welle;
+  const kopfAn = !still && $('#pg-kopf-an').checked;
+  if (neuAtem === atem && neuRute === rute && !kopfAn && $('#pg-stage').dataset.ruhig === '1') return;
+  atem = neuAtem; rute = neuRute;
+  const stage = $('#pg-stage');
+  stage.innerHTML = svgText();
+  stage.dataset.ruhig = kopfAn ? '0' : '1';
+  for (const a of stage.getAnimations({ subtree: true })) {
+    if (kopfAn) a.currentTime = t; else a.cancel();
+  }
+}
+requestAnimationFrame(ruhebewegung);
   if (spielt || t - letztes < 33) return;
   letztes = t;
   const aus = ruhig() || !$('#pg-atmen').checked || $('#pg-skelett').checked;
