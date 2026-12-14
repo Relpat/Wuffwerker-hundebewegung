@@ -158,8 +158,11 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
     + '</g>';
 }
 
+/** Direction of the light for the outline shade (px the lit copy moves). */
+const LICHT = [5, -8];
+
 /** Lenny look as layers (data). */
-export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0 } = {}) {
+export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'streifen' } = {}) {
   const F = farben;
   const depth = camera?.depth || 0;
   const project = projector(camera || {});
@@ -173,19 +176,28 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
   // Far legs: same shape as the near ones, darker coat (depth by colour, not size).
   for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k), fill: F.fellFern });
-  layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fell });
-  // Near legs: a soft shade along their back edge, inside the body only,
-  // so legs folded against the chest or belly stay readable without a line.
-  // Near legs: a soft shade behind the lower leg (below elbow / stifle),
-  // inside the body only, so legs folded against chest or belly stay
-  // readable – a shadow, not an outline.
   const J = pose.joints, z0 = p => project(p.x, p.y, 0).y;
-  for (const [k, joint] of [['hind', 'stifle'], ['front', 'elbow']]) {
-    const leg = projectCommands(near[k], project, 0);
-    const shade = leg.map(([op, ...p]) => [op, ...p.map((v, i) => i % 2 ? v + 2 : v - 8)]);
-    const ab = r1(z0(J[joint]) - 6);
-    layers.push({ name: 'nah-' + k + '-schatten', d: pathData(shade), fill: F.fellSchatten, clip: 'koerper', ab });
-    layers.push({ name: 'nah-' + k, d: pathData(leg), fill: F.fell, clip: 'koerper', ab });
+  if (schattierung === 'kontur') {
+    // Shade along the whole outline (Patrick 14.12.2026): the body in the
+    // shade colour, the same coat edge shifted towards the light (front, up)
+    // in the coat colour on top, clipped to the body. What stays dark is a
+    // crescent along belly, rear and the back of the legs that follows every
+    // curl – a shadow of the form, no drawn stripe.
+    const [lx, ly] = LICHT;
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fellSchatten });
+    layers.push({ name: 'koerper-licht', d: fell(body.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]), bogen, fellArt, 'body'), fill: F.fell, clip: 'koerper' });
+  } else {
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fell });
+    // Near legs: a soft shade behind the lower leg (below elbow / stifle),
+    // inside the body only, so legs folded against chest or belly stay
+    // readable.
+    for (const [k, joint] of [['hind', 'stifle'], ['front', 'elbow']]) {
+      const leg = projectCommands(near[k], project, 0);
+      const shade = leg.map(([op, ...p]) => [op, ...p.map((v, i) => i % 2 ? v + 2 : v - 8)]);
+      const ab = r1(z0(J[joint]) - 6);
+      layers.push({ name: 'nah-' + k + '-schatten', d: pathData(shade), fill: F.fellSchatten, clip: 'koerper', ab });
+      layers.push({ name: 'nah-' + k, d: pathData(leg), fill: F.fell, clip: 'koerper', ab });
+    }
   }
   const mimik = pose.render?.mimik || MIMIK[pose.preset] || 'freundlich';
   return { layers, kopf: { ...headAnchor(pose, project), mimik } };
