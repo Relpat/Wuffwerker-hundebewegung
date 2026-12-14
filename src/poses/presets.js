@@ -57,7 +57,7 @@ export const PRESETS = Object.freeze({
   },
   platz: {
     label: 'Platz', gruppe: 'Grundposen', text: 'Sphinx-Platz: Brust und Ellbogen am Boden, Hinterbeine untergeschlagen.',
-    rumpf: { vorn: -122, hinten: -152, vor: -10, lende: -6, schulterblatt: [-6, 16] },
+    rumpf: { vorn: -141, hinten: -170, vor: -10, lende: -6, schulterblatt: [-6, 16] },
     kopf: { hals: -6, kopf: 6 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
@@ -74,7 +74,7 @@ export const PRESETS = Object.freeze({
   },
   spielverbeugung: {
     label: 'Spielverbeugung', gruppe: 'Körpersprache', text: 'Vorne tief, Po hoch, Rute wedelt: Lass uns spielen!',
-    rumpf: { vorn: -120, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
+    rumpf: { vorn: -142, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
     kopf: { hals: -4, kopf: 8, maul: 8 },
     rute: 'happy',
     beine: {
@@ -85,7 +85,7 @@ export const PRESETS = Object.freeze({
   },
   schnueffeln: {
     label: 'Schnüffeln', gruppe: 'Körpersprache', text: 'Nase am Boden, Rute locker.',
-    rumpf: { vorn: -48, vor: 14 },
+    rumpf: { vorn: -62, vor: 14 },
     kopf: { hals: 70, kopf: -14 },
     korrekturen: (j, a) => relax(a, [R.throat[0], R.throat[0] + 1]),
     rute: 'calm',
@@ -118,7 +118,7 @@ export const PRESETS = Object.freeze({
     // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
     // Shoulder blade slides down and back over the ribs, so the withers do
     // not stand up as a hump (Patrick 14.12.2026).
-    rumpf: { vorn: -125, hinten: -160, schulterblatt: [-10, 32] },
+    rumpf: { vorn: -150, hinten: -176, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {

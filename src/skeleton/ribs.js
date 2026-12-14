@@ -8,6 +8,7 @@
  * rigidly on the thorax, like the breastbone.
  */
 import { TRUNK_BIND } from './rig.js';
+import { hebe } from './measures.js';
 
 const P = xy => ({ x: xy[0], y: xy[1] });
 const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
@@ -17,9 +18,10 @@ const along = (pts, t) => { // point at t (0…1) along a polyline, by length
   for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) return lerp(pts[i], pts[i + 1], Math.min(1, d / seg[i])); d -= seg[i]; }
 };
 const B = TRUNK_BIND;
-const SPINE = [P([552, 256]), P(B.thorax), P([466, 259])];
+const H = ([x, y]) => P([x, hebe(y)]);
+const SPINE = [H([552, 256]), P(B.thorax), H([466, 259])];
 const STERNUM = [P(B.manubrium), P(B.sternum), P(B.xiphoid)];
-const ARCH = [P(B.xiphoid), P([478, 330]), P([468, 312]), P([461, 296])];
+const ARCH = [P(B.xiphoid), H([478, 330]), H([468, 312]), H([461, 296])];
 
 /** Bind-pose ribs as quadratic curves [start, control, end]. */
 export const RIBS_BIND = Object.freeze(Array.from({ length: 8 }, (_, i) => {
