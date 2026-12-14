@@ -36,14 +36,15 @@ export function torsoAt(mode = 'stand', time = 0, period = 1, enabled = true) {
 }
 
 import { tailAngles } from './tail.js';
+import { hebe } from '../skeleton/measures.js';
 
 /** Trunk part of a pose for the whole-body rig (rig.js): root offset, pitch
  * and joint rotations, from the gait's trunk motion (`body`), the neck/head
  * compensation (`head`) and the tail kernel (`tail`). Floor poses (sit) add
  * `tilt` (rump down), `lumbar` (loin rounds), `rise` (front up) and
  * `tailAngles` (per tail joint) to the body. */
-const HIP_X = 350, SCAPULA_X = 548, THORAX_X = 505, THORAX = [505, 256];
-const TILT_PIVOT = Object.freeze({ x: 560, y: 300 });
+const HIP_X = 350, SCAPULA_X = 548, THORAX_X = 505, THORAX = [505, hebe(256)];
+const TILT_PIVOT = Object.freeze({ x: 560, y: hebe(300) });
 export function trunkPose(body, head, tail) {
   const angles = {};
   const add = (k, v) => { if (v) angles[k] = (angles[k] || 0) + v; };

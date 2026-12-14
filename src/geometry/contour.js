@@ -7,7 +7,10 @@ export const ARTBOARD = Object.freeze({ width: 960, height: 560, groundY: 483 })
 /** Outline parts in drawing order. Each part names the skin region that
  * binds it to the whole-body rig (see skin.js). Stage B1: drawn around the
  * skeleton built from Lenny's measures (Lagotto, 45 cm, nearly square body). */
-export const CONTOUR_PARTS = Object.freeze([
+import { hebe } from '../skeleton/measures.js';
+
+// Drawn for the old leg length; hebe() lifts every point onto the longer legs.
+const CONTOUR_PARTS_GEZEICHNET = [
   ['tail', [
     ['M', 249, 350],
     ['C', 244, 333, 253, 305, 266, 290],   // outer edge of the hanging tail
@@ -80,7 +83,8 @@ export const CONTOUR_PARTS = Object.freeze([
     ['C', 271, 321, 263, 337, 256, 349],
     ['C', 254, 354, 250.5, 355, 249, 350],   // tip (smooth into the outer edge)
   ]],
-]);
+];
+export const CONTOUR_PARTS = Object.freeze(CONTOUR_PARTS_GEZEICHNET.map(([name, cmds]) => [name, cmds.map(([op, ...c]) => [op, ...c.map((v, k) => k % 2 ? +hebe(v).toFixed(2) : v)])]));
 
 export const CONTOUR = Object.freeze([...CONTOUR_PARTS.flatMap(([, cmds]) => cmds), ['Z']]);
 /** Command index range [first, last] of each part. */
