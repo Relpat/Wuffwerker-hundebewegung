@@ -109,6 +109,14 @@ export const ATEM_PX = 6;
 const ATEM_POSE = { schlafen: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
 export const atemFuer = name => { const [tiefe, dauer] = ATEM_POSE[name] || [1, 3.2]; return { px: ATEM_PX * tiefe, dauer }; };
 
+/** Idle tail (Patrick 14.12.2026: the tail always moves a little, like
+ * breathing): degrees the tail root lifts on the in-breath and sinks on the
+ * out-breath. A tail on the floor (sit, down, asleep) only lifts. */
+const RUTE_POSE = { sitz: [5, 0], pfote: [5, 0], platz: [5, 0], schlafen: [3, 0], spielverbeugung: [7, 7], starr: [1.5, 1.5], angst: [2, 2] };
+export const ruteFuer = name => RUTE_POSE[name] || [5, 5];
+/** Tail angles (degrees) of a pose moved by `grad` at the root, a little less further out. */
+export const ruteVersetzt = (grad0, grad) => grad0.map((g, i) => g + grad * ([1, .45, .2][i] ?? 0));
+
 /** Breathing curve over one breath (0…1): quick in, slow out, short pause. */
 export const atemKurve = t => { t = ((t % 1) + 1) % 1; return t < .38 ? Math.sin(t / .38 * Math.PI / 2) : t < .85 ? Math.cos((t - .38) / .47 * Math.PI / 2) : 0; };
 

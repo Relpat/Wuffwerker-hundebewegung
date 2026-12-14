@@ -4,7 +4,7 @@
  * scene can say e.g. { rute: 'happy' } or { kopf: { hals: 20 } }.
  */
 import { generatePose } from './generator.js';
-import { sitPose } from '../animation/poses.js';
+import { sitPose, SIT } from '../animation/poses.js';
 import { CONTOUR_REGIONS } from '../geometry/contour.js';
 
 const smooth = x => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
@@ -156,7 +156,9 @@ export function pose(name, amount = 1, overrides = {}) {
   if (spec.basis !== 'sitz') return generatePose(spec, amount);
   // The sit is one blended pose: per-part timing uses the trunk amount.
   if (typeof amount === 'object') amount = Math.max(0, Math.min(1, amount.rumpf ?? 1));
-  const p = sitPose(amount);
+  // A tail given as angles (degrees) replaces the sit's tail.
+  const params = Array.isArray(spec.rute) ? { ...SIT, tailAngles: SIT.tailAngles.map((r, i) => (spec.rute[i] ?? r / DEG) * DEG) } : SIT;
+  const p = sitPose(amount, { params });
   p.mode = 'pose'; p.preset = name; p.render = { ...(spec.darstellung || {}) };
   return applyOnSit(p, spec, amount);
 }
