@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PRESETS, pose } from '../src/poses/presets.js';
-import { lennyLayers, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
+import { lennyLayers, atemFuer, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 import { ARTBOARD } from '../src/geometry/contour.js';
 
@@ -21,7 +21,18 @@ export function exportPosen() {
   const posen = {};
   for (const [name, p] of Object.entries(PRESETS)) {
     const { layers, kopf } = lennyLayers(pose(name));
-    posen[name] = { label: p.label, gruppe: p.gruppe, text: p.text, layers, kopf };
+    // Breathing: the same layers breathed in. Layers whose outline changes
+    // carry `atem` (path at full breath, same commands, so the website can
+    // morph between them); the head moves by `atem.kopf` (dx, dy).
+    const { px, dauer } = atemFuer(name);
+    const ein = lennyLayers(pose(name), { atem: px });
+    const befehle = d => d.replace(/[^A-Za-z]/g, '');
+    for (const l of layers) {
+      const e = ein.layers.find(x => x.name === l.name);
+      if (l.d && e?.d && e.d !== l.d && befehle(e.d) === befehle(l.d)) l.atem = e.d;
+    }
+    const atem = { dauer, kopf: [+(ein.kopf.x - kopf.x).toFixed(1), +(ein.kopf.y - kopf.y).toFixed(1)] };
+    posen[name] = { label: p.label, gruppe: p.gruppe, text: p.text, layers, kopf, atem };
   }
   return {
     hinweis: 'Erzeugt von Relpat/Wuffwerker-hundebewegung (scripts/export-baukasten.mjs). Nicht von Hand ändern.',

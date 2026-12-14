@@ -3,7 +3,8 @@
  * wuffwerker.de (src/vendor/baukasten, scripts/sync-baukasten.mjs). */
 import { PRESETS, pose, presetSpec } from './poses/presets.js';
 import { EXPRESSIONS } from './animation/tail.js';
-import { lennyGroup, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
+import { lennyGroup, atemFuer, atemKurve, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
+import { ablauf } from './poses/timing.js';
 import { poseSvg } from '../scripts/svg.mjs';
 import { lennyKopf, mimiken, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { farben as baukastenFarben } from './vendor/baukasten/stil.mjs';
@@ -29,6 +30,8 @@ const REGLER = [
 let name = 'locker';
 let aenderungen = {};
 let anteil = 1;
+let atem = 0;
+const ruhig = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Werte des Presets plus Änderungen, für die Regler. */
 const wert = (bereich, key) => aenderungen[bereich]?.[key] ?? presetSpec(name)[bereich]?.[key] ?? 0;
@@ -92,7 +95,7 @@ function svgText() {
   const [vx, vy, vw, vh] = VIEW;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
     + `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/><rect x="${vx}" y="470" width="${vw}" height="${vy + vh - 470}" fill="#EFE5D5"/>`
-    + lennyGroup(p, { kopf: kopf(dunkel), farben: dunkel ? DUNKEL_FARBEN : LENNY_FARBEN, id: 'pg' }) + '</svg>';
+    + lennyGroup(p, { kopf: kopf(dunkel), farben: dunkel ? DUNKEL_FARBEN : LENNY_FARBEN, id: 'pg', atem }) + '</svg>';
 }
 
 function zeichne() {
@@ -107,12 +110,15 @@ function zeichne() {
   for (const b of document.querySelectorAll('[data-pose]')) b.setAttribute('aria-pressed', String(b.dataset.pose === name));
   $('#pg-titel').textContent = PRESETS[name].label.toUpperCase();
   $('#pg-text').textContent = PRESETS[name].text;
-  $('#pg-anteil-wert').textContent = `${Math.round(anteil * 100)} %`;
+  const a = typeof anteil === 'number' ? anteil : anteil.rumpf;
+  $('#pg-anteil-wert').textContent = `${Math.round(Math.min(1, a) * 100)} %`;
   $('#pg-stage').innerHTML = svgText();
 }
 
 function herunterladen() {
+  const vorher = atem; atem = 0;
   const blob = new Blob([svgText()], { type: 'image/svg+xml' });
+  atem = vorher;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `lenny-${name}.svg`;
@@ -128,18 +134,39 @@ async function kopieren() {
   setTimeout(() => { knopf.textContent = 'Werte kopieren'; }, 1600);
 }
 
-/** Übergang aus dem Stand in die Pose (Überblendung, kein echter Ablauf). */
+/** Übergang aus dem Stand in die Pose: Schwung mit Versatz (Patrick
+ * 14.12.2026): Rumpf führt, Kopf und Rute folgen, harter Stopp, Nachfedern. */
+let spielt = false;
 function abspielen() {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { anteil = 1; $('#pg-anteil').value = 1; zeichne(); return; }
-  const start = performance.now(), dauer = 1600;
+  if (ruhig()) { anteil = 1; $('#pg-anteil').value = 1; zeichne(); return; }
+  const start = performance.now(), dauer = 1100;
+  spielt = true;
   const schritt = t => {
-    anteil = Math.min(1, (t - start) / dauer);
-    $('#pg-anteil').value = anteil;
+    const z = Math.min(1, (t - start) / dauer);
+    anteil = ablauf(z, 'versatz');
+    $('#pg-anteil').value = Math.min(1, anteil.rumpf);
     zeichne();
-    if (anteil < 1) requestAnimationFrame(schritt);
+    if (z < 1) requestAnimationFrame(schritt);
+    else { anteil = 1; spielt = false; zeichne(); }
   };
   requestAnimationFrame(schritt);
 }
+
+/** Atmen (6 px, je Pose eigenes Tempo), etwa 30 Bilder je Sekunde, nicht
+ * bei „Bewegung reduzieren“ oder im Skelett-Modus. */
+let letztes = 0;
+function atmen(t) {
+  requestAnimationFrame(atmen);
+  if (spielt || t - letztes < 33) return;
+  letztes = t;
+  const aus = ruhig() || !$('#pg-atmen').checked || $('#pg-skelett').checked;
+  const { px, dauer } = atemFuer(name);
+  const neu = aus ? 0 : px * atemKurve(t / 1000 / dauer);
+  if (neu === atem && aus) return;
+  atem = neu;
+  $('#pg-stage').innerHTML = svgText();
+}
+requestAnimationFrame(atmen);
 
 baueRegler();
 waehle('locker');

@@ -102,6 +102,13 @@ export function atmen(cmds, joints, px) {
   });
 }
 
+/** Breathing per pose (Patrick 14.12.2026: clearly visible, 6 px): depth
+ * factor and length of one breath in seconds. Asleep deeper and slower,
+ * excited flatter and faster. */
+export const ATEM_PX = 6;
+const ATEM_POSE = { schlafen: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
+export const atemFuer = name => { const [tiefe, dauer] = ATEM_POSE[name] || [1, 3.2]; return { px: ATEM_PX * tiefe, dauer }; };
+
 /** Breathing curve over one breath (0…1): quick in, slow out, short pause. */
 export const atemKurve = t => { t = ((t % 1) + 1) % 1; return t < .38 ? Math.sin(t / .38 * Math.PI / 2) : t < .85 ? Math.cos((t - .38) / .47 * Math.PI / 2) : 0; };
 
@@ -162,7 +169,7 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
 const LICHT = [5, -8];
 
 /** Lenny look as layers (data). */
-export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'streifen' } = {}) {
+export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'kontur' } = {}) {
   const F = farben;
   const depth = camera?.depth || 0;
   const project = projector(camera || {});
