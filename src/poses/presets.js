@@ -50,30 +50,36 @@ export const PRESETS = Object.freeze({
     text: 'Entspannt, Gewicht gleich verteilt, Rute locker.',
     rute: 'calm',
   },
-  sitz: { label: 'Sitz', gruppe: 'Grundposen', text: 'Gerader Sitz, Vorderbeine senkrecht.', basis: 'sitz' },
+  sitz: {
+    label: 'Sitz', gruppe: 'Grundposen', text: 'Gerader Sitz, Vorderbeine senkrecht.', basis: 'sitz',
+    // the chest sinks a little between the shoulder blades
+    rumpf: { schulterblatt: [0, 10] },
+  },
   platz: {
     label: 'Platz', gruppe: 'Grundposen', text: 'Sphinx-Platz: Brust und Ellbogen am Boden, Hinterbeine untergeschlagen.',
-    rumpf: { vorn: -122, hinten: -152, vor: -10, lende: -6 },
+    rumpf: { vorn: -122, hinten: -152, vor: -10, lende: -6, schulterblatt: [-6, 16] },
     kopf: { hals: -6, kopf: 6 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
-      vorn: { winkel: [62, 142, 2, 8, 12] },
+      vorn: { winkel: [62, 156, 2, 8, 12] },
       hinten: { vorPivot: 74, y: 470 },
     },
     korrekturen: (j, a) => [...hindFold(a), ...foreFold(a), ...relax(a, [R.belly[0], R.belly[1], R.hind[0], R.hind[0] + 1])],
   },
   pfote: {
     label: 'Pfote geben', gruppe: 'Tricks', text: 'Aus dem Sitz hebt Lenny die nahe Vorderpfote nach vorn.', basis: 'sitz',
+    // the shoulder blade tips forward and up: the paw reaches further
+    rumpf: { schulterblatt: [18, -16] },
     beine: { vorn: { winkel: [60, 75, -5, 15, 30] } },
   },
   spielverbeugung: {
     label: 'Spielverbeugung', gruppe: 'Körpersprache', text: 'Vorne tief, Po hoch, Rute wedelt: Lass uns spielen!',
-    rumpf: { vorn: -120, hinten: 0, vor: -24 },
+    rumpf: { vorn: -120, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
     kopf: { hals: -4, kopf: 8, maul: 8 },
     rute: 'happy',
     beine: {
-      vorn: { winkel: [70, 150, -4, -2, 8] },
-      vornFern: { winkel: [70, 146, 2, 0, 10] },
+      vorn: { winkel: [70, 163, -4, -2, 8] },
+      vornFern: { winkel: [70, 159, 2, 0, 10] },
     },
     korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.throat[1], R.front[0] + 1])],
   },
@@ -156,6 +162,7 @@ export function pose(name, amount = 1, overrides = {}) {
 }
 
 import { BIND_DIRS } from './generator.js';
+import { solveFront } from '../skeleton/limbs.js';
 const DEG = Math.PI / 180;
 const LEG = ['scapula', 'shoulder', 'elbow', 'carpus', 'frontPaw', 'frontToe'];
 const LEN = (j, a, b) => Math.hypot(j[b].x - j[a].x, j[b].y - j[a].y);
@@ -164,9 +171,23 @@ function applyOnSit(p, spec, amount) {
   const s = smooth(amount);
   const j = p.joints;
   const w = spec.beine?.vorn?.winkel;
+  // directions and lengths of the near foreleg before the shoulder blade slides
+  const cur = LEG.slice(1).map((n, i) => Math.atan2(j[n].y - j[LEG[i]].y, j[n].x - j[LEG[i]].x) / DEG);
+  const lens = LEG.slice(1).map((n, i) => LEN(j, LEG[i], n));
+  // Shoulder blade slide (as in generatePose): the pivots move, legs that
+  // stand keep their paw on the floor (re-solved), an FK leg hangs from it.
+  const gl = spec.rumpf?.schulterblatt;
+  if (gl) {
+    const g = { x: gl[0] * s, y: gl[1] * s };
+    j.scapulaGleit = g;
+    for (const n of ['scapula', 'farScapula']) j[n] = { x: j[n].x + g.x, y: j[n].y + g.y };
+    for (const side of w ? ['far'] : ['', 'far']) {
+      const n = name => side ? 'far' + name[0].toUpperCase() + name.slice(1) : name;
+      const solved = solveFront(j[n('scapula')], { ...j[n('frontPaw')] });
+      for (const name of LEG) j[n(name)] = solved[name];
+    }
+  }
   if (w) {
-    const cur = LEG.slice(1).map((n, i) => Math.atan2(j[n].y - j[LEG[i]].y, j[n].x - j[LEG[i]].x) / DEG);
-    const lens = LEG.slice(1).map((n, i) => LEN(j, LEG[i], n));
     let q = j.scapula;
     LEG.slice(1).forEach((n, i) => {
       const d = (cur[i] + (((w[i] - cur[i] + 540) % 360) - 180) * s) * DEG;
