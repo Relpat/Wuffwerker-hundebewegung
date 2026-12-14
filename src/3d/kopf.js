@@ -112,6 +112,9 @@ function ohr(m, F, x, y, { seite = 1, schmal = 1, name }) {
     + `<path d="${rund([[-8, 30], [20, 40], [24, 110], [0, 150], [-22, 120], [-26, 60]])}" fill="${F.fellOhrDunkel}" fill-opacity=".55"/></g></g>`;
 }
 
+/** Muzzle of the front view (beard, nose, mouth) a bit smaller (Patrick 14.12.2026). */
+const FANG = 'translate(0 40) scale(.8) translate(0 -40)';
+
 const NASE = (F, x, y, rx = 27, ry = 22) => `<g class="l-nase"><ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${F.nase}"/><ellipse cx="${x - rx * .3}" cy="${y - ry * .36}" rx="${rx * .33}" ry="${ry * .23}" fill="#FFFFFF" fill-opacity=".45"/></g>`;
 
 /** Drawings of the views (facing left, nose left), as SVG markup. */
@@ -138,11 +141,11 @@ const ZEICHNUNG = {
     // ears laid back (fear) seen from the front: narrow, close to the head, not spread out
     const mo = m.ohr > 40 ? { ...m, ohr: 10 } : m, schmal = m.ohr > 40 ? .6 : 1;
     return ohr(mo, F, -96, -116, { seite: -1, schmal: schmal * .85, name }) + ohr(mo, F, 96, -116, { seite: 1, schmal: schmal * .85, name })
-      + `<path d="${wolke(kopf, 28)}" fill="${F.fell}"/><path d="${wolke(bart, 26)}" fill="${F.fellBart}" fill-opacity=".42"/>`
+      + `<path d="${wolke(kopf, 28)}" fill="${F.fell}"/><g transform="${FANG}"><path d="${wolke(bart, 26)}" fill="${F.fellBart}" fill-opacity=".42"/></g>`
       + `<ellipse cx="-58" cy="-20" rx="13" ry="8" fill="${F.rotHell}" fill-opacity=".3"/><ellipse cx="58" cy="-20" rx="13" ry="8" fill="${F.rotHell}" fill-opacity=".3"/>`
       + `<g class="l-augen l-a-${name}">${auge([-40, -70], .9, .2)}${auge([40, -70], .9, .2)}</g>`
       + `<g class="l-brauen l-b-${name}">${braue([-40, -70], .9, false, 1)}${braue([40, -70], .9, true, -1)}</g>`
-      + maul + NASE(F, 0, 14, 24, 19);
+      + `<g transform="${FANG}">` + maul + NASE(F, 0, 14, 24, 19) + '</g>';
   },
   halbHinten(name, m, F) {
     const kopf = [[40, -60], [90, -110], [160, -160], [236, -170], [296, -140], [330, -84], [334, -20], [310, 36], [258, 66], [190, 74], [128, 66], [70, 44], [40, 0]];
