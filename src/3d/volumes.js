@@ -10,7 +10,9 @@
  *   ell   ellipsoid (rib cage, croup, skull, thigh, ears, paws); its
  *         orthographic projection is exactly an ellipse.
  * Sizes in px (1 cm ≈ 6.18 px, measures.js), coat (≈ 1.5 cm) included.
- * Widths are estimates (no study like the bone lengths), see docs/10.
+ * Widths (stage E2, see docs/12): rib cage from the chest girth of adult
+ * Beagles (66.8 cm at 46.5 cm withers), skull from the cephalic index of
+ * mesocephalic dogs (width ≈ 55 % of length); croup and thighs estimated.
  */
 import { BIND3, LEG_Z, FAR, placeOnBone, mulMM, axisAngle } from './skeleton3d.js';
 
@@ -51,12 +53,14 @@ const TAIL = ['tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5', 'tailTip'
 
 export const VOLUMES = Object.freeze([
   // trunk
-  { type: 'ell', group: 'body', bone: ['thorax', 'withers'], c: [535, 292, 0], r: [84, 66, 58], tilt: -.08 },
-  { type: 'cone', group: 'body', a: on('thorax', 'withers', 490, 302), b: on('pelvis', 'lumbar', 420, 290), ra: 54, rb: 50 },
-  { type: 'ell', group: 'body', bone: ['pelvis', 'tailRoot'], c: [388, 266, 0], r: [54, 50, 56], tilt: .1 },
+  { type: 'ell', group: 'body', bone: ['thorax', 'withers'], c: [535, 294, 0], r: [86, 66, 70], tilt: -.08 },
+  // back line: withers to croup stays level as in the 2D outline
+  { type: 'cone', group: 'body', a: on('thorax', 'withers', 548, 248), b: on('pelvis', 'tailRoot', 392, 246), ra: 40, rb: 38 },
+  { type: 'cone', group: 'body', a: on('thorax', 'withers', 490, 302), b: on('pelvis', 'lumbar', 420, 290), ra: 56, rb: 52 },
+  { type: 'ell', group: 'body', bone: ['pelvis', 'tailRoot'], c: [380, 266, 0], r: [58, 50, 60], tilt: .1 },
   // neck and head
-  { type: 'cone', group: 'body', a: on('withers', 'neckBase', 578, 266), b: on('neckMid', 'occiput', 628, 198), ra: 52, rb: 42 },
-  { type: 'ell', group: 'head', bone: ['occiput', 'nose'], c: [668, 178, 0], r: [50, 46, 44], tilt: 0 },
+  { type: 'cone', group: 'body', a: on('withers', 'neckBase', 578, 266), b: on('neckMid', 'occiput', 626, 204), ra: 52, rb: 40 },
+  { type: 'ell', group: 'head', bone: ['occiput', 'nose'], c: [668, 178, 0], r: [50, 46, 42], tilt: 0 },
   { type: 'cone', group: 'head', a: on('occiput', 'nose', 690, 184), b: on('occiput', 'nose', 744, 199), ra: 30, rb: 22 },
   { type: 'cone', group: 'head', a: on('jaw', 'chin', 668, 206), b: on('jaw', 'chin', 722, 214), ra: 22, rb: 16 },
   // tail
