@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MEASURES_CM, PX_PER_CM, WITHERS_CM, WITHERS_PX, px } from '../src/skeleton/measures.js';
+import { MEASURES_CM, PX_PER_CM, WITHERS_CM, WITHERS_PX, HOEHE_PX, px } from '../src/skeleton/measures.js';
 import { FRONT, HIND, LIMB_BIND } from '../src/skeleton/limbs.js';
 import { trunkFK, BIND, ATTACH, FRONT_CHAIN, REAR_CHAIN, NEUTRAL } from '../src/skeleton/rig.js';
 import { BONES, JOINTS } from '../src/skeleton/stand.js';
@@ -17,9 +17,9 @@ test('Lenny measures: 45 cm withers = 278 px, every segment converts cm → px',
     assert.ok(cm > 0 && typeof note === 'string', name);
     assert.ok(Math.abs(px(name) - cm * PX_PER_CM) < 1e-9, name);
   }
-  // withers skin top sits exactly 278 px above the floor
+  // withers skin top sits at the drawn height (278 px + the longer legs) above the floor
   const withers = CONTOUR[CONTOUR_REGIONS.back[1]];
-  assert.ok(Math.abs(withers.at(-1) - (ARTBOARD.groundY - WITHERS_PX)) <= 3, `withers skin at ${withers.at(-1)}`);
+  assert.ok(Math.abs(withers.at(-1) - (ARTBOARD.groundY - HOEHE_PX)) <= 3, `withers skin at ${withers.at(-1)}`);
 });
 
 test('leg bones in the bind pose have exactly their measured lengths', () => {
@@ -42,7 +42,8 @@ test('measured proportions stay in the published ranges (FCI 298, Beagle study)'
   assert.ok(Math.abs(cm('femur') - cm('tibia')) / cm('tibia') < .1);
   // FCI: head 40 % of the withers height, forearm a third, body square
   assert.equal(cm('head'), .4 * WITHERS_CM);
-  assert.equal(cm('forearm'), WITHERS_CM / 3);
+  // forearm a third, +3 cm for longer legs (Patrick 14.12.2026)
+  assert.equal(cm('forearm'), WITHERS_CM / 3 + 3);
   assert.ok(Math.abs(cm('bodyLength') - WITHERS_CM) / WITHERS_CM < .06);
 });
 
