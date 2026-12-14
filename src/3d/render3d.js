@@ -10,14 +10,17 @@
  *    change of order cannot be seen.
  *  - Ears: always drawn last, but hidden per grid point where a body
  *    surface lies in front of the ear surface (depth test).
- * Optional curly coat edge (formen.js wolke).
+ *  - Curls (E4): small spheres on the body surface (locken.js), so the
+ *    curly edge turns with the body instead of sliding along the outline.
+ *  - Beard: muzzle and lower jaw as their own layer, with the same depth test.
  */
 import { view, view as viewCam } from './view.js';
 import { posedVolumes, posedFace } from './volumes.js';
 import { pose3d, zOf as zOfName } from './skeleton3d.js';
 import { BONES, FAR_BONES } from '../skeleton/stand.js';
-import { project2d, makeGrid, fieldOn, contours } from './silhouette.js';
-import { wolke, flaeche } from '../render/formen.js';
+import { project2d, makeGrid, fieldOn, contours, smin } from './silhouette.js';
+import { curlsFor, stampCurls } from './locken.js';
+import { flaeche } from '../render/formen.js';
 import { LENNY_FARBEN } from '../render/lenny.js';
 
 const BONES_DRAW = [...BONES, ...FAR_BONES];
@@ -43,14 +46,23 @@ export function legSide(cam, flat, group) {
 
 /** Layers {name, fill, loops} of a pose for one camera. `fill` is a colour
  * key or {von, nach, t} (mix of two colour keys). */
-export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d } = {}) {
+export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d, locken = true, atem = 0 } = {}) {
   const cam = view({ yaw, pitch });
   const sk = pose3d(pose, dreh);
-  const shapes = project2d(posedVolumes(sk), cam);
+  const vols = posedVolumes(sk, { atem });
+  const shapes = project2d(vols, cam);
   const of = g => shapes.filter(s => s.group === g);
+  // curls (E4): projected, kept only near the rim of their own part
+  const curls = locken ? curlsFor(vols).map(c => ({ ...c, ...cam.project(...c.p) })) : [];
+  const near = (list, parts) => {
+    const ev = (x, y) => parts.reduce((d, s) => smin(d, s.sdf(x, y), k), 1e9);
+    return list.filter(c => { const d = ev(c.x, c.y); return d > -1.6 * c.r && d < .6 * c.r; });
+  };
   const depth = g => { const s = of(g); return s.reduce((a, b) => a + b.d, 0) / s.length; };
   const grid = makeGrid(shapes, { cell, k });
-  const body = fieldOn(grid, [...of('body'), ...of('head')]);
+  const bodyShapes = [...of('body'), ...of('head')];
+  const body = fieldOn(grid, bodyShapes);
+  if (locken) stampCurls(body, grid, near(curls.filter(c => (c.group === 'body' || c.group === 'head') && !c.bart), bodyShapes));
   const n = body.length;
   const out = [];
   const push = (name, fill, f) => out.push({ name, fill, loops: contours(f, grid).map(cw) });
@@ -63,6 +75,7 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = p
   const legs = LEGS.map(g => {
     const s = legSide(cam, flatDepth(g) - chestFlat, g), t = s >= 0 ? 1 : smooth(-RAMPE, 0, s);
     const f = fieldOn(grid, of(g)), u = new Float32Array(n);
+    if (locken) stampCurls(f, grid, near(curls.filter(c => c.group === g), of(g)));
     for (let i = 0; i < n; i++) {
       const b = body[i], l = f[i];
       const h = Math.max(k - Math.abs(b - l), 0) / k, un = Math.max(Math.min(b, l) - h * h * k * .25, l - REICHWEITE);
@@ -77,22 +90,31 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = p
   push('koerper', 'fell', body);
   for (const l of legs.filter(l => l.s >= 0).sort(byDepth)) push('bein-' + l.g, legFill(l), l.u);
 
-  // ears: hidden where the body covers them with a surface in front of the
-  // ear surface (depth test per grid point)
-  const occluders = [...of('body'), ...of('head')];
-  const bodyDepth = (x, y) => { let d = Infinity; for (const o of occluders) { const z = o.depthAt(x, y); if (z < d) d = z; } return d; };
-  const skull = of('head').find(s => s.type === 'ell');
-  for (const g of ['ear-far', 'ear-near'].sort((a, b) => depth(b) - depth(a))) {
-    const ear = of(g)[0], e = fieldOn(grid, [ear]), v = new Float32Array(n);
+  // Parts drawn on top (beard, ears) are hidden per grid point where a body
+  // surface lies in front of their own surface (depth test).
+  const surfaceDepth = list => (x, y) => { let d = Infinity; for (const o of list) { const z = o.depthAt(x, y); if (z < d) d = z; } return d; };
+  const overlay = (parts, partCurls, occluders, occField) => {
+    const e = fieldOn(grid, parts), v = new Float32Array(n), dOcc = surfaceDepth(occluders), dOwn = surfaceDepth(parts);
+    if (locken) stampCurls(e, grid, near(partCurls, parts));
+    const dMid = parts.reduce((a, b) => a + b.d, 0) / parts.length;
     for (let j = 0, i = 0; j < grid.ny; j++) for (let x = 0; x < grid.nx; x++, i++) {
       if (e[i] > cell * 2) { v[i] = e[i]; continue; }
       const px = grid.x0 + x * grid.cell, py = grid.y0 + j * grid.cell;
-      const de = ear.depthAt(px, py), db = bodyDepth(px, py);
-      const delta = Math.max(-60, Math.min(60, (Number.isNaN(de) ? ear.d : de) - db));
-      v[i] = Math.max(e[i], Math.min(-body[i], delta));
+      const de = dOwn(px, py), delta = Math.max(-60, Math.min(60, (Number.isFinite(de) ? de : dMid) - dOcc(px, py)));
+      v[i] = Math.max(e[i], Math.min(-occField[i], delta));
     }
+    return v;
+  };
+  // beard: muzzle and lower jaw, hidden behind the skull when seen from behind
+  // (the muzzle itself does not hide it: the beard is its lower front part)
+  const bart = bodyShapes.filter(s => s.bart), ohneBart = bodyShapes.filter(s => !s.bart && !s.fang);
+  push('bart', 'fellBart', overlay(bart, curls.filter(c => c.bart), ohneBart, fieldOn(grid, ohneBart)));
+  // ears: always last, hidden behind head, neck and body
+  const skull = of('head').find(s => s.type === 'ell');
+  for (const g of ['ear-far', 'ear-near'].sort((a, b) => depth(b) - depth(a))) {
+    const ear = of(g)[0];
     const t = smooth(-30, 30, skull.d - ear.d); // turned towards the camera = lighter
-    push(g === 'ear-near' ? 'ohr' : 'ohr-hinten', { von: 'fellOhrDunkel', nach: 'fellOhr', t }, v);
+    push(g === 'ear-near' ? 'ohr' : 'ohr-hinten', { von: 'fellOhrDunkel', nach: 'fellOhr', t }, overlay([ear], curls.filter(c => c.group === g), bodyShapes, body));
   }
   // face marks: visible when they turn towards the camera (stage E5 makes them soft)
   const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([nm, p]) => [nm, cam.project(...p)]));
@@ -121,10 +143,10 @@ export function fitView(layers, rand = 40) {
   return [r1(x0), r1(y0), r1(Math.max(...xs) + rand - x0), r1(Math.max(...ys) + rand - y0)];
 }
 
-export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k, dreh } = {}) {
-  const { layers, marks, shadow } = layers3d(pose, { yaw, pitch, cell, k, dreh });
+export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k, dreh, atem = 0 } = {}) {
+  const { layers, marks, shadow } = layers3d(pose, { yaw, pitch, cell, k, dreh, atem, locken: look === 'lenny' });
   const vb = view === 'fit' ? fitView(layers) : view;
-  const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B' };
+  const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B', fellBart: '#A39888' };
   const C = look === 'grau' ? grau : farben;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}">`;
   s += `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#FBF6EE"/>`;
@@ -132,8 +154,7 @@ export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', bogen = 18, v
   for (const l of layers) {
     const fill = farbe(C, l.fill);
     for (const loop of l.loops) {
-      const d = look === 'lenny' && loop.length > 8 ? wolke(loop, l.name.startsWith('ohr') ? 10 : bogen, { glaetten: false }) : poly(loop);
-      s += `<path d="${d}" fill="${fill}"/>`;
+      s += `<path d="${poly(loop)}" fill="${fill}"/>`;
     }
   }
   for (const m of marks) {
@@ -154,7 +175,7 @@ export function skeletonSvg(pose, { yaw = 0, pitch = 12, dreh = pose.dreh3d, vie
   const g = [cam.project(200, 483, -120), cam.project(760, 483, -120), cam.project(760, 483, 120), cam.project(200, 483, 120)];
   s += `<path d="${poly(g.map(p => [p.x, p.y]))}" fill="#EFE5D5"/>`;
   if (volumen) {
-    const { layers } = layers3d(pose, { yaw, pitch, dreh, cell: 4 });
+    const { layers } = layers3d(pose, { yaw, pitch, dreh, cell: 4, locken: false });
     for (const l of layers) for (const loop of l.loops) s += `<path d="${poly(loop)}" fill="${l.name === 'koerper' || l.fill === 'fell' ? '#E4DCD2' : '#D3CABF'}"/>`;
   }
   const P = Object.fromEntries(Object.entries(sk.pos).map(([n, p]) => [n, cam.project(...p)]));
