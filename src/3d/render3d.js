@@ -22,6 +22,7 @@ import { project2d, makeGrid, fieldOn, contours, smin } from './silhouette.js';
 import { curlsFor, stampCurls } from './locken.js';
 import { flaeche } from '../render/formen.js';
 import { LENNY_FARBEN } from '../render/lenny.js';
+import { kopfAnsicht, kopfSvg, mimikFuer } from './kopf.js';
 
 const BONES_DRAW = [...BONES, ...FAR_BONES];
 const r1 = v => Math.round(v * 10) / 10;
@@ -34,6 +35,9 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 export const RAMPE = 0.6;
 /** A leg layer reaches this far from the leg (px): leg plus soft joint. */
 const REICHWEITE = 24;
+/** The comic head is drawn behind the body when it is this much (px)
+ * farther away than the chest. */
+export const KOPF_HINTEN = 60;
 
 /** Continuous side value of a leg: > 0 in front of the body, < 0 behind.
  * `flat` = depth difference leg − chest seen from eye level (so looking
@@ -46,10 +50,12 @@ export function legSide(cam, flat, group) {
 
 /** Layers {name, fill, loops} of a pose for one camera. `fill` is a colour
  * key or {von, nach, t} (mix of two colour keys). */
-export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d, locken = true, atem = 0 } = {}) {
+export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d, locken = true, atem = 0, kopf = 'volumen' } = {}) {
   const cam = view({ yaw, pitch });
   const sk = pose3d(pose, dreh);
-  const vols = posedVolumes(sk, { atem });
+  // comic head (E5): the drawn head replaces skull, muzzle, beard and ears
+  const comic = kopf === 'comic';
+  const vols = posedVolumes(sk, { atem }).filter(v => !comic || !(v.group === 'head' || v.group.startsWith('ear')));
   const shapes = project2d(vols, cam);
   const of = g => shapes.filter(s => s.group === g);
   // curls (E4): projected, kept only near the rim of their own part
@@ -105,26 +111,33 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = p
     }
     return v;
   };
-  // beard: muzzle and lower jaw, hidden behind the skull when seen from behind
-  // (the muzzle itself does not hide it: the beard is its lower front part)
-  const bart = bodyShapes.filter(s => s.bart), ohneBart = bodyShapes.filter(s => !s.bart && !s.fang);
-  push('bart', 'fellBart', overlay(bart, curls.filter(c => c.bart), ohneBart, fieldOn(grid, ohneBart)));
-  // ears: always last, hidden behind head, neck and body
-  const skull = of('head').find(s => s.type === 'ell');
-  for (const g of ['ear-far', 'ear-near'].sort((a, b) => depth(b) - depth(a))) {
-    const ear = of(g)[0];
-    const t = smooth(-30, 30, skull.d - ear.d); // turned towards the camera = lighter
-    push(g === 'ear-near' ? 'ohr' : 'ohr-hinten', { von: 'fellOhrDunkel', nach: 'fellOhr', t }, overlay([ear], curls.filter(c => c.group === g), bodyShapes, body));
+  let marks = [], kopfAnker = null;
+  if (comic) {
+    kopfAnker = kopfAnsicht(sk, cam);
+    // the head goes behind the body once it is clearly farther away than the chest
+    const brust = cam.project(...posedVolumes(sk).find(x => x.group === 'body').c).d;
+    kopfAnker.hinten = kopfAnker.d > brust + KOPF_HINTEN;
+  } else {
+    // beard: muzzle and lower jaw, hidden behind the skull when seen from behind
+    // (the muzzle itself does not hide it: the beard is its lower front part)
+    const bart = bodyShapes.filter(s => s.bart), ohneBart = bodyShapes.filter(s => !s.bart && !s.fang);
+    push('bart', 'fellBart', overlay(bart, curls.filter(c => c.bart), ohneBart, fieldOn(grid, ohneBart)));
+    // ears: always last, hidden behind head, neck and body
+    const skull = of('head').find(s => s.type === 'ell');
+    for (const g of ['ear-far', 'ear-near'].sort((a, b) => depth(b) - depth(a))) {
+      const ear = of(g)[0];
+      const t = smooth(-30, 30, skull.d - ear.d); // turned towards the camera = lighter
+      push(g === 'ear-near' ? 'ohr' : 'ohr-hinten', { von: 'fellOhrDunkel', nach: 'fellOhr', t }, overlay([ear], curls.filter(c => c.group === g), bodyShapes, body));
+    }
+    // face marks: visible when they turn towards the camera (stage E5 makes them soft)
+    const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([nm, p]) => [nm, cam.project(...p)]));
+    for (const e of ['eyeNear', 'eyeFar']) if (P[e].d < P.skull.d - 8) marks.push({ type: 'auge', x: P[e].x, y: P[e].y });
+    if (P.nose.d < P.skull.d + 20) marks.push({ type: 'nase', x: P.nose.x, y: P.nose.y });
   }
-  // face marks: visible when they turn towards the camera (stage E5 makes them soft)
-  const F = posedFace(sk), P = Object.fromEntries(Object.entries(F).map(([nm, p]) => [nm, cam.project(...p)]));
-  const marks = [];
-  for (const e of ['eyeNear', 'eyeFar']) if (P[e].d < P.skull.d - 8) marks.push({ type: 'auge', x: P[e].x, y: P[e].y });
-  if (P.nose.d < P.skull.d + 20) marks.push({ type: 'nase', x: P.nose.x, y: P.nose.y });
   // floor shadow under the body
   const g0 = cam.project(470, 483, 0);
   const shadow = { x: g0.x, y: g0.y, rx: 150 * Math.abs(Math.cos(yaw * Math.PI / 180)) + 60 * Math.abs(Math.sin(yaw * Math.PI / 180)), ry: 14 + 40 * Math.sin(pitch * Math.PI / 180) };
-  return { layers: out, marks, shadow, cam };
+  return { layers: out, marks, shadow, cam, kopf: kopfAnker };
 }
 
 /** Mix of two #rrggbb colours. */
@@ -143,20 +156,28 @@ export function fitView(layers, rand = 40) {
   return [r1(x0), r1(y0), r1(Math.max(...xs) + rand - x0), r1(Math.max(...ys) + rand - y0)];
 }
 
-export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k, dreh, atem = 0 } = {}) {
-  const { layers, marks, shadow } = layers3d(pose, { yaw, pitch, cell, k, dreh, atem, locken: look === 'lenny' });
-  const vb = view === 'fit' ? fitView(layers) : view;
+export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', view = [160, 40, 640, 500], farben = LENNY_FARBEN, title = '', cell, k, dreh, atem = 0, kopf = look === 'lenny' ? 'comic' : 'volumen', mimik = mimikFuer(pose) } = {}) {
+  const { layers, marks, shadow, kopf: anker } = layers3d(pose, { yaw, pitch, cell, k, dreh, atem, kopf, locken: look === 'lenny' });
+  let vb = view === 'fit' ? fitView(layers) : view;
+  if (view === 'fit' && anker) {
+    // make room for the drawn head (about 340 × 260 drawing units)
+    const h = 250 * anker.s, x1 = Math.min(vb[0], anker.x - h - 20), y1 = Math.min(vb[1], anker.y - h - 20);
+    vb = [r1(x1), r1(y1), r1(Math.max(vb[0] + vb[2], anker.x + h + 20) - x1), r1(Math.max(vb[1] + vb[3], anker.y + h + 20) - y1)];
+  }
   const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B', fellBart: '#A39888' };
   const C = look === 'grau' ? grau : farben;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}">`;
   s += `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#FBF6EE"/>`;
   s += `<ellipse cx="${r1(shadow.x)}" cy="${r1(shadow.y)}" rx="${r1(shadow.rx)}" ry="${r1(shadow.ry)}" fill="#EFE5D5"/>`;
+  const kopfTeil = anker ? kopfSvg(anker, { mimik, farben }) : '';
+  if (anker?.hinten) s += kopfTeil;
   for (const l of layers) {
     const fill = farbe(C, l.fill);
     for (const loop of l.loops) {
       s += `<path d="${poly(loop)}" fill="${fill}"/>`;
     }
   }
+  if (anker && !anker.hinten) s += kopfTeil;
   for (const m of marks) {
     if (m.type === 'auge') s += `<circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="6" fill="${farben.navy}"/>`;
     else s += `<circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="9" fill="${farben.nase}"/>`;
