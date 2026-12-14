@@ -64,12 +64,14 @@ export const BIND_DIRS = Object.freeze(Object.fromEntries(Object.entries(LIMBS).
 })));
 const far = n => 'far' + n[0].toUpperCase() + n.slice(1);
 
-/** Tail joint angles (radians) for an expression name or an array in degrees. */
-export function tailFor(rute) {
+/** Tail joint angles (radians) for an expression name or an array in degrees.
+ * `zeit` (s) runs the expression's own wag (v6.6 kernel: sideways swing,
+ * seen from the side). */
+export function tailFor(rute, zeit = 0) {
   if (!rute) return TAIL_JOINTS.map(() => 0);
   if (Array.isArray(rute)) return TAIL_JOINTS.map((_, i) => (rute[i] || 0) * DEG);
   if (!EXPRESSIONS[rute]) throw new Error('Unbekannter Rutenausdruck: ' + rute);
-  const a = tailAngles(tailAt('stand', 0, { expression: rute }));
+  const a = tailAngles(tailAt('stand', zeit, { expression: rute }));
   return TAIL_JOINTS.map((_, i) => a[i] || 0);
 }
 

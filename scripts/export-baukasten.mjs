@@ -12,8 +12,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { PRESETS, pose, ruteGrad } from '../src/poses/presets.js';
-import { lennyLayers, atemFuer, ruteFuer, ruteVersetzt, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
+import { PRESETS, pose, ruteWedel } from '../src/poses/presets.js';
+import { lennyLayers, atemFuer, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 import { ARTBOARD } from '../src/geometry/contour.js';
 
@@ -27,11 +27,11 @@ export function exportPosen() {
     const { px, dauer } = atemFuer(name);
     // The tail moves on its own (Patrick 14.12.2026), with its own beat:
     // tail layers carry `hoch` (lifted) and, if it may sink, `tief`.
-    const grad0 = ruteGrad(name);
-    const { hoch, tief, dauer: ruteDauer } = ruteFuer(name);
+    // sideways wag seen from the side (ruteWedel): quarter and three-quarter swing.
+    const wedel = ruteWedel(name), ruteDauer = +wedel.dauer.toFixed(2);
     const ein = lennyLayers(pose(name), { atem: px });
-    const oben = lennyLayers(pose(name, 1, { rute: ruteVersetzt(grad0, hoch) }));
-    const unten = tief ? lennyLayers(pose(name, 1, { rute: ruteVersetzt(grad0, -tief) })) : null;
+    const oben = lennyLayers(pose(name, 1, { rute: wedel.bei(.25) }));
+    const unten = lennyLayers(pose(name, 1, { rute: wedel.bei(.75) }));
     const befehle = d => d.replace(/[^A-Za-z]/g, '');
     const gleich = (l, e) => l.d && e?.d && e.d !== l.d && befehle(e.d) === befehle(l.d);
     const von = (lay, l) => lay?.layers.find(x => x.name === l.name);

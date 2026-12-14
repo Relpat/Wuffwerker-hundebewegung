@@ -4,6 +4,7 @@
  * scene can say e.g. { rute: 'happy' } or { kopf: { hals: 20 } }.
  */
 import { generatePose, tailFor } from './generator.js';
+import { EXPRESSIONS } from '../animation/tail.js';
 import { sitPose, SIT } from '../animation/poses.js';
 import { CONTOUR_REGIONS } from '../geometry/contour.js';
 
@@ -155,6 +156,22 @@ export function ruteGrad(name, overrides = {}) {
   const spec = presetSpec(name, overrides);
   if (Array.isArray(spec.rute)) return spec.basis === 'sitz' ? SIT.tailAngles.map((r, i) => spec.rute[i] ?? r / DEG) : tailFor(spec.rute).map(r => r / DEG);
   return (spec.basis === 'sitz' ? SIT.tailAngles : tailFor(spec.rute)).map(r => r / DEG);
+}
+
+/** Idle tail (Patrick 14.12.2026: much less, and if anything sideways): a
+ * tail with an expression wags sideways the way the v6.6 kernel moves it,
+ * seen from the side (calm about 1°, happy clearly more, at the
+ * expression's own pace). A tail given as angles (sit, floor, stiff) only
+ * sways ±1° at the root. Returns { dauer (s), bei(phase 0…1) → degrees }. */
+const WEDEL_RUHIG = { sitz: 3.6, pfote: 2.6, platz: 3.6, schlafen: 5.2, starr: 3 };
+export function ruteWedel(name, overrides = {}) {
+  const spec = presetSpec(name, overrides);
+  if (spec.basis !== 'sitz' && typeof spec.rute === 'string') {
+    const dauer = 1 / EXPRESSIONS[spec.rute].hz;
+    return { dauer, bei: ph => tailFor(spec.rute, ph * dauer).map(r => r / DEG) };
+  }
+  const grad0 = ruteGrad(name, overrides);
+  return { dauer: WEDEL_RUHIG[name] ?? 2.6, bei: ph => grad0.map((g, i) => g + (i ? 0 : Math.sin(2 * Math.PI * ph))) };
 }
 
 /** Builds a preset pose. The sit and poses built on it use the approved
