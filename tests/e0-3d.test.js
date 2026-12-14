@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { view } from '../src/3d/view.js';
 import { posedVolumes } from '../src/3d/volumes.js';
+import { pose3d } from '../src/3d/skeleton3d.js';
 import { project2d, outline } from '../src/3d/silhouette.js';
 import { layers3d } from '../src/3d/render3d.js';
 import { flaeche } from '../src/render/formen.js';
@@ -21,7 +22,7 @@ test('E0 camera: yaw 0, pitch 0 is today\'s side view', () => {
 
 test('E0 volumes follow the pose: leg cones end in the rig joints', () => {
   const p = pose('sitz');
-  const v = posedVolumes(p).filter(x => x.type === 'cone' && x.group === 'near-front');
+  const v = posedVolumes(pose3d(p)).filter(x => x.type === 'cone' && x.group === 'near-front');
   const elbow = p.joints.elbow;
   assert.ok(v.some(c => Math.hypot(c.b[0] - elbow.x, c.b[1] - elbow.y) < 1e-6 && c.b[2] < 0), 'near leg on the near side');
 });

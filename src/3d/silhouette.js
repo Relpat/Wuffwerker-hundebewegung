@@ -32,9 +32,7 @@ export function project2d(vols, cam) {
         sdf: (x, y) => roundCone(x, y, a.x, a.y, b.x, b.y, v.ra, v.rb) };
     }
     const c = project(...v.c);
-    // axes of the ellipsoid in world space (rotation in the side plane)
-    const co = Math.cos(v.rot), si = Math.sin(v.rot);
-    const ax = [[co * v.r[0], si * v.r[0], 0], [-si * v.r[1], co * v.r[1], 0], [0, 0, v.r[2]]];
+    const ax = v.axes; // semi-axes of the ellipsoid as world vectors
     // projected axes S (2x3) and shape matrix Q = S Sᵀ
     const S = ax.map(w => [M[0][0] * w[0] + M[0][1] * w[1] + M[0][2] * w[2], M[1][0] * w[0] + M[1][1] * w[1] + M[1][2] * w[2]]);
     const q11 = S.reduce((s, w) => s + w[0] * w[0], 0), q22 = S.reduce((s, w) => s + w[1] * w[1], 0), q12 = S.reduce((s, w) => s + w[0] * w[1], 0);
