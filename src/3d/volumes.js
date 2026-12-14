@@ -15,6 +15,7 @@
  * mesocephalic dogs (width ≈ 55 % of length); croup and thighs estimated.
  */
 import { BIND3, LEG_Z, FAR, placeOnBone, mulMM, axisAngle } from './skeleton3d.js';
+import { hebe } from '../skeleton/measures.js';
 
 export { LEG_Z };
 const B = n => ({ x: BIND3[n][0], y: BIND3[n][1] });
@@ -22,7 +23,10 @@ const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t 
 const ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
 
 /** A point riding on bone [a, b], given in bind coordinates. */
-const on = (a, b, x, y, z = 0) => ({ bone: [a, b], at: [x, y], z });
+// Trunk, neck and head were placed on the drawing for the old leg length;
+// hebe() lifts them with the outline onto the longer legs (rig #27).
+const on = (a, b, x, y, z = 0) => ({ bone: [a, b], at: [x, hebe(y)], z });
+const H = ([x, y, z]) => [x, hebe(y), z];
 /** A point that is a joint of a leg side ('near' / 'far'). */
 const leg = (side, j) => ({ joint: side === 'far' ? FAR[j] : j });
 
@@ -53,25 +57,25 @@ const TAIL = ['tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5', 'tailTip'
 
 export const VOLUMES = Object.freeze([
   // trunk
-  { type: 'ell', group: 'body', atmen: 1, bone: ['thorax', 'withers'], c: [535, 294, 0], r: [86, 66, 70], tilt: -.08 },
+  { type: 'ell', group: 'body', atmen: 1, bone: ['thorax', 'withers'], c: H([535, 294, 0]), r: [86, 66, 70], tilt: -.08 },
   // back line: withers to croup stays level as in the 2D outline
   { type: 'cone', group: 'body', a: on('thorax', 'withers', 548, 248), b: on('pelvis', 'tailRoot', 392, 246), ra: 40, rb: 38 },
   { type: 'cone', group: 'body', a: on('thorax', 'withers', 490, 302), b: on('pelvis', 'lumbar', 420, 290), ra: 56, rb: 52, atmen: .7 },
-  { type: 'ell', group: 'body', bone: ['pelvis', 'tailRoot'], c: [380, 266, 0], r: [58, 50, 60], tilt: .1 },
+  { type: 'ell', group: 'body', bone: ['pelvis', 'tailRoot'], c: H([380, 266, 0]), r: [58, 50, 60], tilt: .1 },
   // neck and head
   { type: 'cone', group: 'body', a: on('withers', 'neckBase', 578, 266), b: on('neckMid', 'occiput', 626, 204), ra: 52, rb: 40 },
-  { type: 'ell', group: 'head', bone: ['occiput', 'nose'], c: [668, 178, 0], r: [50, 46, 42], tilt: 0 },
+  { type: 'ell', group: 'head', bone: ['occiput', 'nose'], c: H([668, 178, 0]), r: [50, 46, 42], tilt: 0 },
   { type: 'cone', group: 'head', fang: true, a: on('occiput', 'nose', 690, 184), b: on('occiput', 'nose', 744, 199), ra: 30, rb: 22 },
   // lower jaw and chin carry the rust-brown beard (drawn as its own layer)
   { type: 'cone', group: 'head', bart: true, a: on('jaw', 'chin', 676, 205), b: on('jaw', 'chin', 736, 208), ra: 25, rb: 21 },
-  { type: 'ell', group: 'head', bart: true, bone: ['occiput', 'nose'], c: [738, 210, 0], r: [22, 17, 22], tilt: .1 },
+  { type: 'ell', group: 'head', bart: true, bone: ['occiput', 'nose'], c: H([738, 210, 0]), r: [22, 17, 22], tilt: .1 },
   // tail
   ...TAIL.slice(1).map((j, i) => ({ type: 'cone', group: 'body', a: { joint: TAIL[i] }, b: { joint: j }, ra: 18 - i * 1.3, rb: 18 - (i + 1) * 1.3 })),
   // legs
   ...legVolumes('near'), ...legVolumes('far'),
   // ears hang at the sides of the skull
-  { type: 'ell', group: 'ear-near', bone: ['occiput', 'nose'], c: [648, 206, -46], r: [21, 40, 8], tilt: .25 },
-  { type: 'ell', group: 'ear-far', bone: ['occiput', 'nose'], c: [648, 206, 46], r: [21, 40, 8], tilt: .25 },
+  { type: 'ell', group: 'ear-near', bone: ['occiput', 'nose'], c: H([648, 206, -46]), r: [21, 40, 8], tilt: .25 },
+  { type: 'ell', group: 'ear-far', bone: ['occiput', 'nose'], c: H([648, 206, 46]), r: [21, 40, 8], tilt: .25 },
 ]);
 
 /** Face marks riding on the skull (for reading the turn): eyes and nose. */
