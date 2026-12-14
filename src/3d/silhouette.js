@@ -5,7 +5,13 @@
  * (soft joins instead of creases) on a grid, and the zero line is traced
  * with marching squares. No dependency.
  */
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function inv3(m) {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  return [[A / det, -(b * i - c * h) / det, (b * f - c * e) / det], [B / det, (a * i - c * g) / det, -(a * f - c * d) / det], [C / det, -(a * h - b * g) / det, (a * e - b * d) / det]];
+}
+export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
 
 /** Exact distance to a 2D round cone (iq). */
 function roundCone(px, py, ax, ay, bx, by, r1, r2) {
@@ -28,8 +34,15 @@ export function project2d(vols, cam) {
   return vols.map(v => {
     if (v.type === 'cone') {
       const a = project(...v.a), b = project(...v.b);
+      const ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1;
       return { ...v, d: (a.d + b.d) / 2, bbox: [Math.min(a.x - v.ra, b.x - v.rb), Math.min(a.y - v.ra, b.y - v.rb), Math.max(a.x + v.ra, b.x + v.rb), Math.max(a.y + v.ra, b.y + v.rb)],
-        sdf: (x, y) => roundCone(x, y, a.x, a.y, b.x, b.y, v.ra, v.rb) };
+        sdf: (x, y) => roundCone(x, y, a.x, a.y, b.x, b.y, v.ra, v.rb),
+        /** Approximate depth of the front surface (sphere at the nearest axis point). */
+        depthAt: (x, y) => {
+          const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / l2));
+          const r = v.ra + (v.rb - v.ra) * t, q = Math.hypot(x - a.x - t * ex, y - a.y - t * ey);
+          return q > r ? NaN : a.d + (b.d - a.d) * t - Math.sqrt(r * r - q * q);
+        } };
     }
     const c = project(...v.c);
     const ax = v.axes; // semi-axes of the ellipsoid as world vectors
@@ -39,19 +52,32 @@ export function project2d(vols, cam) {
     const det = q11 * q22 - q12 * q12, i11 = q22 / det, i22 = q11 / det, i12 = -q12 / det;
     const tr = q11 + q22, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
     const minR = Math.sqrt(tr / 2 - disc), ex = Math.sqrt(q11), ey = Math.sqrt(q22);
+    // view-space axes Q (columns) for the depth of the front surface
+    const Q = [0, 1, 2].map(i => ax.map(w => M[i][0] * w[0] + M[i][1] * w[1] + M[i][2] * w[2]));
+    const Qi = inv3(Q), w1 = [Qi[0][2], Qi[1][2], Qi[2][2]], a2 = dot(w1, w1);
     return { ...v, d: c.d, bbox: [c.x - ex, c.y - ey, c.x + ex, c.y + ey],
-      sdf: (x, y) => { const dx = x - c.x, dy = y - c.y; return (Math.sqrt(dx * dx * i11 + 2 * dx * dy * i12 + dy * dy * i22) - 1) * minR; } };
+      sdf: (x, y) => { const dx = x - c.x, dy = y - c.y; return (Math.sqrt(dx * dx * i11 + 2 * dx * dy * i12 + dy * dy * i22) - 1) * minR; },
+      /** View depth of the front surface at screen point (x, y), NaN outside. */
+      depthAt: (x, y) => {
+        const r = [x - c.x, y - c.y, -c.d];
+        const w0 = [0, 1, 2].map(i => Qi[i][0] * r[0] + Qi[i][1] * r[1] + Qi[i][2] * r[2]);
+        const b = dot(w0, w1), disc = b * b - a2 * (dot(w0, w0) - 1);
+        return disc < 0 ? NaN : (-b - Math.sqrt(disc)) / a2;
+      } };
   });
 }
 
-/** Closed outlines (point lists, clockwise on screen) of the union of 2D
- * shapes. `cell` = grid size in px, `k` = blend width in px. */
-export function outline(shapes, { cell = 3, k = 14 } = {}) {
-  if (!shapes.length) return [];
+/** Sampling grid covering all shapes (px cell size, margin for the blend). */
+export function makeGrid(shapes, { cell = 3, k = 14 } = {}) {
   const pad = k + 2 * cell;
   const x0 = Math.min(...shapes.map(s => s.bbox[0])) - pad, y0 = Math.min(...shapes.map(s => s.bbox[1])) - pad;
   const x1 = Math.max(...shapes.map(s => s.bbox[2])) + pad, y1 = Math.max(...shapes.map(s => s.bbox[3])) + pad;
-  const nx = Math.ceil((x1 - x0) / cell) + 1, ny = Math.ceil((y1 - y0) / cell) + 1;
+  return { x0, y0, cell, k, nx: Math.ceil((x1 - x0) / cell) + 1, ny: Math.ceil((y1 - y0) / cell) + 1 };
+}
+
+/** Smooth-union distance field of `shapes` on grid `g` (inside < 0). */
+export function fieldOn(g, shapes) {
+  const { x0, y0, cell, k, nx, ny } = g;
   const f = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) {
     const y = y0 + j * cell;
@@ -66,7 +92,18 @@ export function outline(shapes, { cell = 3, k = 14 } = {}) {
       f[j * nx + i] = d;
     }
   }
-  return march(f, nx, ny, x0, y0, cell);
+  return f;
+}
+
+/** Closed outlines (point lists, clockwise on screen) of a field. */
+export const contours = (f, g) => march(f, g.nx, g.ny, g.x0, g.y0, g.cell);
+
+/** Closed outlines of the union of 2D shapes. `cell` = grid size in px,
+ * `k` = blend width in px. */
+export function outline(shapes, { cell = 3, k = 14 } = {}) {
+  if (!shapes.length) return [];
+  const g = makeGrid(shapes, { cell, k });
+  return contours(fieldOn(g, shapes), g);
 }
 
 function march(f, nx, ny, x0, y0, cell) {

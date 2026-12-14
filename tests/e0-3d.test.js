@@ -43,7 +43,9 @@ test('E0 layers: one connected body, far legs swap sides when the dog turns', ()
     const body = layers.find(l => l.name === 'koerper');
     assert.equal(body.loops.length, 1, `yaw ${yaw}: body in one piece`);
   }
-  const fern = yaw => layers3d(p, { yaw }).layers.filter(l => l.name.startsWith('fern-')).map(l => l.name).sort();
-  assert.deepEqual(fern(0), ['fern-far-front', 'fern-far-hind']);
-  assert.deepEqual(fern(180), ['fern-near-front', 'fern-near-hind']);
+  // legs behind the body: drawn before it and darker (since E3 a colour mix)
+  const fern = yaw => { const L = layers3d(p, { yaw }).layers, kb = L.findIndex(l => l.name === 'koerper');
+    return L.filter((l, i) => i < kb && l.fill.t < 1).map(l => l.name).sort(); };
+  assert.deepEqual(fern(0), ['bein-far-front', 'bein-far-hind']);
+  assert.deepEqual(fern(180), ['bein-near-front', 'bein-near-hind']);
 });
