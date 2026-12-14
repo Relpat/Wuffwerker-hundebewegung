@@ -18,14 +18,16 @@
  * clockwise on screen because y points down) plus a root offset and pitch.
  */
 import { LIMB_BIND } from './limbs.js';
+import { hebe } from './measures.js';
 
-export const TRUNK_BIND = Object.freeze({
+// drawn for the old leg length; hebe() lifts it onto the longer legs
+export const TRUNK_BIND = Object.freeze(Object.fromEntries(Object.entries({
   thorax: [505, 256], withers: [550, 252], neckBase: [584, 266], neckMid: [606, 226],
   occiput: [640, 176], nose: [748, 203], jaw: [657, 201], chin: [726, 222],
   spine: [463, 257], lumbar: [425, 255], pelvis: [386, 249], tailRoot: [357, 243],
   tail1: [331, 248], tail2: [308, 259], tail3: [289, 276], tail4: [274, 297], tail5: [262, 319], tailTip: [252, 342],
   ilium: [396, 236], ischium: [326, 274], manubrium: [603, 300], sternum: [540, 350], xiphoid: [492, 346],
-});
+}).map(([k, [x, y]]) => [k, Object.freeze([x, +hebe(y).toFixed(2)])])));
 
 export const FRONT_CHAIN = Object.freeze(['thorax', 'withers', 'neckBase', 'neckMid', 'occiput', 'nose']);
 export const REAR_CHAIN = Object.freeze(['thorax', 'spine', 'lumbar', 'pelvis', 'tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5', 'tailTip']);

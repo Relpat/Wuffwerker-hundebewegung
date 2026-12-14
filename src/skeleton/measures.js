@@ -31,12 +31,12 @@ export const GROUND_Y = 483;
 export const MEASURES_CM = Object.freeze({
   scapula:    [13.0, 'Schulterblatt (oberer Rand → Schultergelenk)'],
   humerus:    [12.6, 'Oberarm (Schultergelenk → Ellbogen)'],
-  forearm:    [15.0, 'Unterarm, Elle/Speiche (Ellbogen → Handwurzel)'],
+  forearm:    [18.0, 'Unterarm, Elle/Speiche (Ellbogen → Handwurzel), +3 cm (Patrick 14.12.2026)'],
   metacarpus: [5.2,  'Vordermittelfuß (Handwurzel → Ballen)'],
   frontToes:  [4.9,  'Zehen vorn (Ballen → Zehenspitze)'],
-  femur:      [14.0, 'Oberschenkel (Hüfte → Knie)'],
-  tibia:      [14.5, 'Unterschenkel (Knie → Sprunggelenk)'],
-  metatarsus: [8.7,  'Fußwurzel + Mittelfuß (Sprunggelenk → Ballen)'],
+  femur:      [15.0, 'Oberschenkel (Hüfte → Knie), +1 cm wie vorn'],
+  tibia:      [16.0, 'Unterschenkel (Knie → Sprunggelenk), +1,5 cm wie vorn'],
+  metatarsus: [9.45, 'Fußwurzel + Mittelfuß (Sprunggelenk → Ballen), +0,75 cm wie vorn'],
   hindToes:   [5.0,  'Zehen hinten (Ballen → Zehenspitze)'],
   head:       [18.0, 'Kopf (Hinterhaupt → Nasenspitze), 40 % der Widerristhöhe'],
   neck:       [11.0, 'Halswirbelsäule (Atlas → 7. Halswirbel)'],
@@ -45,6 +45,22 @@ export const MEASURES_CM = Object.freeze({
   bodyLength: [47.0, 'Körperlänge (Bugspitze → Sitzbeinhöcker), ≈ Widerristhöhe'],
   chestDepth: [22.5, 'Brusttiefe (Widerrist → Brustbein), ≈ 50 %'],
 });
+
+/** Longer legs (Patrick 14.12.2026: the forelegs looked short; the elbow sat
+ * at 49 % of the withers height, FCI ≈ 56 % at the elbow point; Patrick chose
+ * +3 cm). The legs grow below the elbow, so the whole body above it stands
+ * BEIN_PLUS px higher. `hebe(y)` maps a bind height of the old drawing to
+ * the new one: above the elbow everything moves up by BEIN_PLUS, from the
+ * elbow down to the carpus the shift fades out, paws stay on the floor. The
+ * hand-drawn outline and the trunk landmarks go through it, the legs are
+ * laid out from the lengths above (forearm +3 cm, tibia/metatarsus so that
+ * stifle and hock land where the outline puts them). */
+export const BEIN_PLUS = 3 * PX_PER_CM;
+/** Drawn withers height with the longer legs (≈ 48 cm at the 45 cm scale,
+ * still inside the FCI range for males, 43–48 cm). */
+export const HOEHE_PX = WITHERS_PX + BEIN_PLUS;
+const HEBE_OBEN = 360, HEBE_UNTEN = 439.97;
+export const hebe = y => y <= HEBE_OBEN ? y - BEIN_PLUS : y >= HEBE_UNTEN ? y : y - BEIN_PLUS * (HEBE_UNTEN - y) / (HEBE_UNTEN - HEBE_OBEN);
 
 export const px = name => MEASURES_CM[name][0] * PX_PER_CM;
 

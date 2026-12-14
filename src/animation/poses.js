@@ -9,6 +9,7 @@
  * `amount` 0…1 blends from the neutral stand into the sit (for transitions).
  */
 import { JOINTS, FAR_BIND as DEFAULT_FAR_BIND } from '../skeleton/stand.js';
+import { hebe } from '../skeleton/measures.js';
 import { solveFront, solveHind } from '../skeleton/limbs.js';
 import { trunkPose } from './body.js';
 import { posedTrunk } from './assemble.js';
@@ -24,9 +25,9 @@ export const SIT = Object.freeze({
   label: 'Sitz',
   tilt: -44 * DEG,        // trunk turns rump-down about the shoulders
   lumbar: -20 * DEG,      // loin rounds, pelvis tucks under
-  rise: 4,                // chest stays high enough for straight forelegs
-  pivot: Object.freeze({ x: 560, y: 300 }), // trunk turns about the shoulders
-  frontPawBack: -20,      // forepaws stay a little in front (negative = forward), elbows ≈ 130°
+  rise: -14,              // longer legs (+3 cm): the trunk sits lower, the forepaws further forward keep the forelegs straight
+  pivot: Object.freeze({ x: 560, y: hebe(300) }), // trunk turns about the shoulders
+  frontPawBack: -50,      // forepaws in front (negative = forward), elbows ≈ 125°
   // tail joints (root … tail5): first down to the floor, then along it
   tailAngles: Object.freeze([21, 35, 41, 17, 7, 6].map(d => d * DEG)),
   pawAhead: 70,           // hind paw (MTP) in front of the hip, hock on the floor
