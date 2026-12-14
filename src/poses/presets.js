@@ -118,7 +118,7 @@ export const PRESETS = Object.freeze({
     // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
     // Shoulder blade slides down and back over the ribs, so the withers do
     // not stand up as a hump (Patrick 14.12.2026).
-    rumpf: { vorn: -146, hinten: -178, schulterblatt: [-10, 32] },
+    rumpf: { vorn: -150, hinten: -176, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
