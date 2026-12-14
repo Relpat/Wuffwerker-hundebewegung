@@ -16,7 +16,7 @@
  */
 import { contourAt } from '../geometry/animated-contour.js';
 import { sampleContour, CONTOUR_REGIONS } from '../geometry/contour.js';
-import { farContours, nearContours } from '../geometry/far-limbs.js';
+import { farContours, nearContours, nearForearm } from '../geometry/far-limbs.js';
 import { projector, projectCommands, DEFAULT_VIEW } from './camera.js';
 import { wolke, flaeche } from './formen.js';
 import { ARTBOARD } from '../geometry/contour.js';
@@ -114,11 +114,11 @@ export const atemKurve = t => { t = ((t % 1) + 1) % 1; return t < .38 ? Math.sin
 
 /** Coat edge of an outline. `art`: 'wolke' (old edge, curls slide),
  * 'locken' or 'straehnen' (anchored, fell.js). */
-function fell(cmds, bogen, art, ref) {
+function fell(cmds, bogen, art, ref, boden) {
   if (art === 'wolke') return fellWolke(cmds, bogen);
   const r = refs()[ref];
   const layout = fellLayout(r, ref === 'body' ? s => koerperGroesse(bogen, s) : s => beinGroesse(bogen, s));
-  return fellKante(cmds, layout, { stil: art });
+  return fellKante(cmds, layout, { stil: art, boden });
 }
 /** Plain SVG path data of contour commands; `reverse` is not needed for
  * evenodd, the flag only documents that the second path cuts the first. */
@@ -182,7 +182,7 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
   // Far legs: same shape as the near ones, darker coat (depth by colour, not size).
-  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k), fill: F.fellFern });
+  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k, project(0, GROUND, depth).y), fill: F.fellFern });
   const J = pose.joints, z0 = p => project(p.x, p.y, 0).y;
   if (schattierung === 'kontur') {
     // Shade along the whole outline (Patrick 14.12.2026): the body in the
@@ -191,10 +191,10 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
     // crescent along belly, rear and the back of the legs that follows every
     // curl – a shadow of the form, no drawn stripe.
     const [lx, ly] = LICHT;
-    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fellSchatten });
-    layers.push({ name: 'koerper-licht', d: fell(body.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]), bogen, fellArt, 'body'), fill: F.fell, clip: 'koerper' });
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body', GROUND), fill: F.fellSchatten });
+    layers.push({ name: 'koerper-licht', d: fell(body.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]), bogen, fellArt, 'body', GROUND + ly), fill: F.fell, clip: 'koerper' });
   } else {
-    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fell });
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body', GROUND), fill: F.fell });
     // Near legs: a soft shade behind the lower leg (below elbow / stifle),
     // inside the body only, so legs folded against chest or belly stay
     // readable.
@@ -205,6 +205,16 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
       layers.push({ name: 'nah-' + k + '-schatten', d: pathData(shade), fill: F.fellSchatten, clip: 'koerper', ab });
       layers.push({ name: 'nah-' + k, d: pathData(leg), fill: F.fell, clip: 'koerper', ab });
     }
+  }
+  // Head between the forepaws (sleeping): the near forearm lies in front of
+  // the head. Drawn after the head (`ueberKopf`), with a soft cast shadow
+  // away from the light instead of an outline.
+  if (pose.render?.beinVorKopf) {
+    const arm = projectCommands(nearForearm(pose), project, 0);
+    const [lx, ly] = LICHT;
+    const weg = arm.map(([op, ...p]) => [op, ...p.map((v, i) => v - (i % 2 ? ly : lx) * .6)]);
+    layers.push({ name: 'arm-schatten', d: fell(weg, bogen, fellArt, 'bein-front', GROUND), fill: F.fellSchatten, ueberKopf: true });
+    layers.push({ name: 'arm', d: fell(arm, bogen, fellArt, 'bein-front', GROUND), fill: F.fell, ueberKopf: true });
   }
   const mimik = pose.render?.mimik || MIMIK[pose.preset] || 'freundlich';
   // The head rides on the breath: up and a little back when breathing in.
@@ -220,6 +230,7 @@ export function lennyGroup(pose, { kopf = ersatzKopf, farben = LENNY_FARBEN, id 
   const body = layers.find(l => l.name === 'koerper');
   let s = `<defs><clipPath id="${id}-koerper"><path d="${body.d}"/></clipPath></defs><g>`;
   for (const l of layers) {
+    if (l.ueberKopf) continue;
     if (l.ellipse) { s += `<ellipse cx="${l.ellipse.cx}" cy="${l.ellipse.cy}" rx="${l.ellipse.rx}" ry="${l.ellipse.ry}" fill="${l.fill}" fill-opacity="${l.opacity}"/>`; continue; }
     let p = `<path d="${l.d}" fill="${l.fill}"/>`;
     // `ab`: only below this height (a second clip inside the body clip)
@@ -232,5 +243,7 @@ export function lennyGroup(pose, { kopf = ersatzKopf, farben = LENNY_FARBEN, id 
     }
     s += l.clip ? `<g clip-path="url(#${id}-${l.clip})">${p}</g>` : p;
   }
-  return s + kopf(anker, farben) + '</g>';
+  s += kopf(anker, farben);
+  for (const l of layers.filter(x => x.ueberKopf)) s += `<path d="${l.d}" fill="${l.fill}"/>`;
+  return s + '</g>';
 }

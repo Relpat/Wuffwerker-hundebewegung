@@ -4,7 +4,7 @@ import { PRESETS, pose, presetSpec } from '../src/poses/presets.js';
 import { generatePose } from '../src/poses/generator.js';
 import { poseAt } from '../src/animation/gaits.js';
 import { contourAt } from '../src/geometry/animated-contour.js';
-import { CONTOUR, ARTBOARD, sampleContour } from '../src/geometry/contour.js';
+import { CONTOUR, CONTOUR_REGIONS, ARTBOARD, sampleContour } from '../src/geometry/contour.js';
 import { SEGMENTS } from '../src/skeleton/limbs.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 
@@ -87,12 +87,20 @@ test('the presets show what they say', () => {
 test('one closed outline without crossings at every step of every preset', () => {
   const o = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   const crosses = (a, b, c, d) => o(a, b, c) * o(a, b, d) < -1e-8 && o(c, d, a) * o(c, d, b) < -1e-8;
+  // Head between the forepaws (sleeping): head and throat lie beside the
+  // forearm, so in the side view they overlap it. The Baukasten head replaces
+  // the rig head there anyway; only these crossings are allowed.
+  const R = CONTOUR_REGIONS, cmdOf = [];
+  CONTOUR.forEach((c, i) => { for (let q = 0; q < (c[0] === 'C' ? 6 : c[0] === 'Z' ? 0 : 1); q++) cmdOf.push(i); });
+  const kopfHals = i => cmdOf[i] >= R.head[0] && cmdOf[i] <= R.throat[1], arm = i => cmdOf[i] >= R.front[0] && cmdOf[i] <= R.front[1];
   for (const n of NAMES) for (let s = 0; s <= 10; s++) {
-    const cmds = contourAt(pose(n, s / 10));
+    const p = pose(n, s / 10);
+    const cmds = contourAt(p);
     assert.equal(cmds.length, CONTOUR.length);
     const pts = sampleContour(cmds, 6);
     for (let i = 0; i < pts.length; i++) for (let k = i + 2; k < pts.length; k++) {
       if (i === 0 && k === pts.length - 1) continue;
+      if (p.render.beinVorKopf && kopfHals(i) && arm(k)) continue;
       assert.equal(crosses(pts[i], pts[(i + 1) % pts.length], pts[k], pts[(k + 1) % pts.length]), false, `${n} ${s / 10}: ${i}/${k}`);
     }
   }

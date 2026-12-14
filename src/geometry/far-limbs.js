@@ -81,3 +81,10 @@ export function nearContours(pose) {
     front: frontOutline(j.shoulder, j.elbow, j.carpus, j.frontPaw, j.frontToe, bindAngle(B, 'farFrontPaw', 'farCarpus')),
   };
 }
+
+/** Near forearm and paw only (elbow down): for poses where the foreleg lies
+ * in front of the head (sleeping with the head between the paws). */
+export function nearForearm(pose) {
+  const j = pose.joints, B = FAR_BIND;
+  return frontOutline(add(j.shoulder, j.elbow, .7), add(j.elbow, j.carpus, .15), j.carpus, j.frontPaw, j.frontToe, bindAngle(B, 'farFrontPaw', 'farCarpus'));
+}
