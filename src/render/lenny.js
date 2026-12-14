@@ -20,6 +20,8 @@ import { farContours, nearContours } from '../geometry/far-limbs.js';
 import { projector, projectCommands, DEFAULT_VIEW } from './camera.js';
 import { wolke, flaeche } from './formen.js';
 import { ARTBOARD } from '../geometry/contour.js';
+import { fellKante, fellLayout } from './fell.js';
+import { generatePose } from '../poses/generator.js';
 
 /** Lenny's colours, same values as wuffwerk site/illustrationen/stil.mjs. */
 export const LENNY_FARBEN = Object.freeze({
@@ -50,7 +52,74 @@ function points(cmds, steps = 8) {
 }
 
 /** Bumpy coat outline around a contour. `bogen` = distance of the curls. */
-const fell = (cmds, bogen) => wolke(points(cmds), bogen, { glaetten: false });
+const fellWolke = (cmds, bogen) => wolke(points(cmds), bogen, { glaetten: false });
+
+/** Reference outlines (stand) for the anchored coat edge: they fix how many
+ * curls sit on every outline segment, so the curls do not slide. */
+let REF;
+const refs = () => REF ??= (() => {
+  const p = generatePose({}, 0);
+  return { body: bodyWithoutHead(contourAt(p)), ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])) };
+})();
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const flach = ({ start, ende }) => start.y >= GROUND - 4 && ende.y >= GROUND - 4;
+/** Curl spacing by height on a leg: big at the thigh, small at the paw. */
+const beinGroesse = (b, s) => flach(s) ? 0 : b * (.85 - .35 * clamp01((s.mitte.y - 330) / 120));
+const HEAD_CMDS = CONTOUR_REGIONS.jaw[1] - CONTOUR_REGIONS.head[0];
+/** Curl spacing on the body outline (without head) by body part. */
+function koerperGroesse(b, s) {
+  const i = s.index <= CONTOUR_REGIONS.neck[1] ? s.index : s.index === CONTOUR_REGIONS.head[0] ? -1 : s.index + HEAD_CMDS;
+  const R = CONTOUR_REGIONS, in_ = ([a, z]) => i >= a && i <= z;
+  if (in_(R.tail) || in_(R.tailUnder)) return b * .5;
+  if (in_(R.front) || in_(R.hind)) return beinGroesse(b, s);
+  if (in_(R.back)) return b;
+  return b * .85;
+}
+
+/** Breathing (Patrick 14.12.2026): the ribcage and belly swell by `px`
+ * (negative = breathe out), radially from the middle of the ribcage
+ * (between withers and sternum). Back moves less than the belly; legs,
+ * tail and croup stay. Same command structure, so frames can be morphed. */
+const ATEM_GEWICHT = (() => {
+  const R = CONTOUR_REGIONS, w = {};
+  const set = ([a, z], v) => { for (let i = a; i <= z; i++) w[i] = v; };
+  set(R.back, .45); set(R.neck, .2); set(R.throat, .35); set(R.belly, 1);
+  w[R.front[0]] = .6; w[R.front[0] + 1] = .3; w[R.back[0]] = .2; w[R.hind[0]] = .4;
+  return w;
+})();
+export function atmen(cmds, joints, px) {
+  if (!px) return cmds;
+  const m = { x: (joints.withers.x + joints.sternum.x) / 2, y: (joints.withers.y + joints.sternum.y) / 2 };
+  return cmds.map((c, i) => {
+    const w = ATEM_GEWICHT[i];
+    if (!w) return c;
+    const out = [c[0]];
+    for (let k = 1; k < c.length; k += 2) {
+      const dx = c[k] - m.x, dy = c[k + 1] - m.y, d = Math.hypot(dx, dy) || 1;
+      out.push(c[k] + dx / d * px * w, c[k + 1] + dy / d * px * w);
+    }
+    return out;
+  });
+}
+
+/** Breathing per pose (Patrick 14.12.2026: clearly visible, 6 px): depth
+ * factor and length of one breath in seconds. Asleep deeper and slower,
+ * excited flatter and faster. */
+export const ATEM_PX = 6;
+const ATEM_POSE = { schlafen: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
+export const atemFuer = name => { const [tiefe, dauer] = ATEM_POSE[name] || [1, 3.2]; return { px: ATEM_PX * tiefe, dauer }; };
+
+/** Breathing curve over one breath (0…1): quick in, slow out, short pause. */
+export const atemKurve = t => { t = ((t % 1) + 1) % 1; return t < .38 ? Math.sin(t / .38 * Math.PI / 2) : t < .85 ? Math.cos((t - .38) / .47 * Math.PI / 2) : 0; };
+
+/** Coat edge of an outline. `art`: 'wolke' (old edge, curls slide),
+ * 'locken' or 'straehnen' (anchored, fell.js). */
+function fell(cmds, bogen, art, ref) {
+  if (art === 'wolke') return fellWolke(cmds, bogen);
+  const r = refs()[ref];
+  const layout = fellLayout(r, ref === 'body' ? s => koerperGroesse(bogen, s) : s => beinGroesse(bogen, s));
+  return fellKante(cmds, layout, { stil: art });
+}
 /** Plain SVG path data of contour commands; `reverse` is not needed for
  * evenodd, the flag only documents that the second path cuts the first. */
 const pathData = cmds => cmds.map(([op, ...p]) => op + p.map(r1).join(' ')).join('');
@@ -96,13 +165,16 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
     + '</g>';
 }
 
+/** Direction of the light for the outline shade (px the lit copy moves). */
+const LICHT = [5, -8];
+
 /** Lenny look as layers (data). */
-export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, bogen = 34 } = {}) {
+export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'kontur' } = {}) {
   const F = farben;
   const depth = camera?.depth || 0;
   const project = projector(camera || {});
   const far = farContours(pose), near = nearContours(pose);
-  const body = projectCommands(bodyWithoutHead(contourAt(pose)), project, 0);
+  const body = projectCommands(bodyWithoutHead(atmen(contourAt(pose), pose.joints, atem)), project, 0);
   const layers = [];
   // Soft ground shadow under the body, between the paws.
   const xs = points(body).map(p => p[0]);
@@ -110,23 +182,35 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
   // Far legs: same shape as the near ones, darker coat (depth by colour, not size).
-  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fell(projectCommands(far[k], project, depth), bogen * .7), fill: F.fellFern });
-  layers.push({ name: 'koerper', d: fell(body, bogen), fill: F.fell });
-  // Near legs: a soft shade along their back edge, inside the body only,
-  // so legs folded against the chest or belly stay readable without a line.
-  // Near legs: a soft shade behind the lower leg (below elbow / stifle),
-  // inside the body only, so legs folded against chest or belly stay
-  // readable – a shadow, not an outline.
+  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k), fill: F.fellFern });
   const J = pose.joints, z0 = p => project(p.x, p.y, 0).y;
-  for (const [k, joint] of [['hind', 'stifle'], ['front', 'elbow']]) {
-    const leg = projectCommands(near[k], project, 0);
-    const shade = leg.map(([op, ...p]) => [op, ...p.map((v, i) => i % 2 ? v + 2 : v - 8)]);
-    const ab = r1(z0(J[joint]) - 6);
-    layers.push({ name: 'nah-' + k + '-schatten', d: pathData(shade), fill: F.fellSchatten, clip: 'koerper', ab });
-    layers.push({ name: 'nah-' + k, d: pathData(leg), fill: F.fell, clip: 'koerper', ab });
+  if (schattierung === 'kontur') {
+    // Shade along the whole outline (Patrick 14.12.2026): the body in the
+    // shade colour, the same coat edge shifted towards the light (front, up)
+    // in the coat colour on top, clipped to the body. What stays dark is a
+    // crescent along belly, rear and the back of the legs that follows every
+    // curl – a shadow of the form, no drawn stripe.
+    const [lx, ly] = LICHT;
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fellSchatten });
+    layers.push({ name: 'koerper-licht', d: fell(body.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]), bogen, fellArt, 'body'), fill: F.fell, clip: 'koerper' });
+  } else {
+    layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body'), fill: F.fell });
+    // Near legs: a soft shade behind the lower leg (below elbow / stifle),
+    // inside the body only, so legs folded against chest or belly stay
+    // readable.
+    for (const [k, joint] of [['hind', 'stifle'], ['front', 'elbow']]) {
+      const leg = projectCommands(near[k], project, 0);
+      const shade = leg.map(([op, ...p]) => [op, ...p.map((v, i) => i % 2 ? v + 2 : v - 8)]);
+      const ab = r1(z0(J[joint]) - 6);
+      layers.push({ name: 'nah-' + k + '-schatten', d: pathData(shade), fill: F.fellSchatten, clip: 'koerper', ab });
+      layers.push({ name: 'nah-' + k, d: pathData(leg), fill: F.fell, clip: 'koerper', ab });
+    }
   }
   const mimik = pose.render?.mimik || MIMIK[pose.preset] || 'freundlich';
-  return { layers, kopf: { ...headAnchor(pose, project), mimik } };
+  // The head rides on the breath: up and a little back when breathing in.
+  const a = headAnchor(pose, project);
+  const kopf = atem ? { ...a, x: r1(a.x - atem * .25), y: r1(a.y - atem * .45), dreh: r1(a.dreh - atem * .3) } : a;
+  return { layers, kopf: { ...kopf, mimik } };
 }
 
 /** Lenny look as SVG <g> (no <svg> wrapper). `kopf` draws the head from the

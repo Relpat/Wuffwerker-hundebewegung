@@ -134,6 +134,8 @@ export function presetSpec(name, overrides = {}) {
 export function pose(name, amount = 1, overrides = {}) {
   const spec = presetSpec(name, overrides);
   if (spec.basis !== 'sitz') return generatePose(spec, amount);
+  // The sit is one blended pose: per-part timing uses the trunk amount.
+  if (typeof amount === 'object') amount = Math.max(0, Math.min(1, amount.rumpf ?? 1));
   const p = sitPose(amount);
   p.mode = 'pose'; p.preset = name; p.render = { ...(spec.darstellung || {}) };
   return applyOnSit(p, spec, amount);
