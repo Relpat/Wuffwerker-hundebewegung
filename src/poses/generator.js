@@ -37,6 +37,7 @@ import { FRONT, HIND, LIMB_BIND, solveFront, solveHind } from '../skeleton/limbs
 import { posedTrunk } from '../animation/assemble.js';
 import { tailAt, tailAngles, EXPRESSIONS } from '../animation/tail.js';
 import { ARTBOARD } from '../geometry/contour.js';
+import { pruefeGelenke, begrenzeGelenke } from '../skeleton/gelenke.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -125,7 +126,10 @@ function solveLeg(kind, root, spec = {}, bindPaw, s) {
 }
 
 /** Builds the rig pose for a spec at `amount` (0 = stand, 1 = full pose). */
-export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND } = {}) {
+/** `gelenkgrenzen: true` keeps every leg joint inside its anatomical limits
+ * (gelenke.js); the paw then stops short of an impossible target. Without
+ * it the pose is unchanged and `gelenke` only lists the violations. */
+export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND, gelenkgrenzen = false } = {}) {
   // A number blends every part together (smoothed); an object
   // { rumpf, kopf, rute } gives each part its own, already eased amount
   // (timing.js), so parts can move one after the other and overshoot.
@@ -167,11 +171,13 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
       error = Math.max(error, solved.error);
     }
   }
+  const begrenzt = gelenkgrenzen ? begrenzeGelenke(joints) : [];
   const correctives = typeof spec.korrekturen === 'function' ? spec.korrekturen(joints, amount) : [];
   return {
     mode: 'pose', preset: spec.name, time: 0, joints, trunk, body: { enabled: true }, head: { enabled: true },
     tail: { enabled: false }, correctives, floor: ARTBOARD.groundY, targetError: error, farBind: FAR_BIND,
     support: { front: true, hind: true, frontFar: true, hindFar: true },
     render: { ...(spec.darstellung || {}) },
+    gelenke: pruefeGelenke(joints), begrenzt,
   };
 }

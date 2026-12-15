@@ -190,6 +190,7 @@ export function pose(name, amount = 1, overrides = {}) {
 
 import { BIND_DIRS } from './generator.js';
 import { solveFront } from '../skeleton/limbs.js';
+import { pruefeGelenke } from '../skeleton/gelenke.js';
 const DEG = Math.PI / 180;
 const LEG = ['scapula', 'shoulder', 'elbow', 'carpus', 'frontPaw', 'frontToe'];
 const LEN = (j, a, b) => Math.hypot(j[b].x - j[a].x, j[b].y - j[a].y);
@@ -222,6 +223,7 @@ function applyOnSit(p, spec, amount) {
       j[n] = q;
     });
   }
+  p.gelenke = pruefeGelenke(j);
   return p;
 }
 export { BIND_DIRS };
