@@ -42,6 +42,7 @@ Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf fü
 - Stand ↔ Pose: die Presets (`pose(name, ablauf(t))`, rückwärts `zurueck(t)`), mit allen Regeln dort (Platz hinten zuerst, Pfote erst Sitz).
 - Pose ↔ Pose direkt (`src/animation/posenfolge.js`, `verbinde`): Sitz → Platz: das Hinterteil bleibt, die Vorderpfoten laufen nacheinander vor, die Brust geht danach runter. Sitz → Pfote: nur die nahe Vorderpfote hebt sich. Platz ↔ Pfote geht über Sitz.
 - Knochen werden Winkel für Winkel gemischt (keine Längenänderung), klebende Pfoten per IK auf ihrem Platz, Gelenke an ihren Grenzen gehalten.
+- Pose → Gangart ohne Zwischenstand: beim Aufstehen startet der Gang bei 74 % (`AUFSPRUNG`). Hüft- und Schulterhöhe der Pose klingen im Gang aus (`aufstehRest`), Kopf, Hals und Rute blenden aus der weiterlaufenden Rückwärts-Pose über (`mischeZweige`). Test: kein Standbild zwischen Pose und Gang.
 - Kamera folgt dem Widerrist in der Welt; der Rahmen einer Pose darf springen, das Bild nicht.
 
 Grenzen: die Rutenspitze liegt im Preset Platz unter der Bodenlinie, und eine Hinterpfote rutscht beim Platz aus dem Stand bis 7 px (beides vorher schon im Preset). Schlafen, Spielverbeugung usw. sind noch nicht als Knöpfe da.
