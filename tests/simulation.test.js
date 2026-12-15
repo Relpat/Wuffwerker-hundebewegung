@@ -301,3 +301,34 @@ test('every command after every other: no leg joint flips (IK out of reach)', ()
   }
   assert.ok(schlimmst.a < 18, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel}`);
 });
+
+test('every command after every other: the skin never jumps in or out (no rubber)', async () => {
+  // Patrick 15.12.2026: "die Haut zieht sich … nach innen oder außen … wie Gummi";
+  // the fold corrections of a pose ended in one frame at the hand-over to the gait
+  const { contourAt } = await import('../src/geometry/animated-contour.js');
+  const { CONTOUR_REGIONS: R } = await import('../src/geometry/contour.js');
+  // trunk outline and the upper ends of the legs (paws move fast on their own)
+  const rumpf = new Set(['back', 'neck', 'throat', 'belly', 'tailUnder'].flatMap(r => Array.from({ length: R[r][1] - R[r][0] + 1 }, (_, i) => R[r][0] + i)));
+  for (const k of [R.front[0], R.front[1], R.hind[0], R.hind[1]]) rumpf.add(k);
+  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
+  const ende = c => [c[c.length - 2], c[c.length - 1]];
+  let schlimmst = { a: 0 };
+  for (const a of C) for (const b of C) {
+    if (a === b) continue;
+    const S = simulation(), dt = 1 / 60;
+    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    S.befehl(b);
+    let P1 = null, P2 = null;
+    for (let i = 0; i < 240; i++) {
+      const p = S.schritt(dt);
+      const P = contourAt(p).map(c => c[0] === 'Z' ? null : ende(c)).map(q => q && [q[0] + p.welt.x, q[1]]);
+      if (P2) P.forEach((q, k) => {
+        if (!q || !rumpf.has(k)) return;
+        const acc = Math.hypot(q[0] - 2 * P1[k][0] + P2[k][0], q[1] - 2 * P1[k][1] + P2[k][1]);
+        if (acc > schlimmst.a) schlimmst = { a: acc, k, wechsel: `${a} → ${b}`, t: i / 60 };
+      });
+      P2 = P1; P1 = P;
+    }
+  }
+  assert.ok(schlimmst.a < 12, `Haut-Punkt ${schlimmst.k} springt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
+});

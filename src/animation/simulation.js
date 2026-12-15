@@ -42,7 +42,7 @@ import { ablauf, zurueck } from '../poses/timing.js';
 import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 import { federSchicht } from './federn.js';
-import { glaetter } from './glaetten.js';
+import { glaetter, knochenTreu, hautGlaetter } from './glaetten.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -107,7 +107,7 @@ export const POSEN_WEGE = Object.freeze({
  * the back rounds while gathering and stretches in the push, the neck dips
  * and the head comes up against it, the tail swings after (posenfolge welle). */
 export const KOERPER_WELLE = Object.freeze({
-  lumbar: [9, 0, 1, 2], pelvis: [7, .05, 1, 2], spine: [4, 0, .9, 2],
+  lumbar: [5, 0, 1, 2], pelvis: [4, .05, 1, 2], spine: [3, 0, .9, 2],
   neckBase: [10, 0, .85, 1], occiput: [-8, .1, 1, 1],
   tail1: [-10, 0, 1, 2], tail2: [-12, .1, 1, 2], tail3: [-14, .2, 1, 2],
 });
@@ -182,6 +182,7 @@ const mische = (w, f) => Object.entries(w).reduce((s, [g, a]) => s + a * f(g), 0
 export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true, glaetten = true } = {}) {
   // hand-overs carry position and speed on (glaetten.js); off = the raw movement
   const glatt = glaetten ? glaetter() : null;
+  const haut = glaetten ? hautGlaetter() : null;
   // tail, neck and head follow with inertia (federn.js); off = the bare movement
   const feder = federn ? federSchicht() : null;
   const startGang = GAENGE.includes(start) ? start : 'walk';
@@ -429,12 +430,15 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
           rest.korrV[n] = { x: vp.x - (joints[n].x + weltX - g.x) / dt, y: vp.y - (joints[n].y - g.y) / dt };
         }
       }
+      const roh = Object.fromEntries(Object.entries(joints).map(([n, q]) => [n, q && Number.isFinite(q.x) ? { x: q.x, y: q.y } : q]));
       const T = KORR_ZEIT, s = Math.min(1, (rest.zeit - dt) / T);
       const h00 = 2 * s ** 3 - 3 * s * s + 1, h10 = (s ** 3 - 2 * s * s + s) * T;
       for (const [n, d] of Object.entries(rest.korr)) {
         const v = rest.korrV?.[n] || { x: 0, y: 0 };
         joints[n].x += d.x * h00 + v.x * h10; joints[n].y += d.y * h00 + v.y * h10;
       }
+      // trunk, neck and tail keep their bone lengths while blending
+      knochenTreu(joints, roh);
     }
     const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
     return {
@@ -615,6 +619,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     dt = clamp(dt, 0, .05);
     let p = bewegung(dt);
     if (glatt) p = glatt.anwenden(p, dt);
+    if (haut) p = haut.anwenden(p, dt);
     return feder ? feder.anwenden(p, dt) : p;
   }
 

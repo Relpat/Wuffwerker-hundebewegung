@@ -15,6 +15,7 @@
  */
 
 import { BEIN } from './posenfolge.js';
+import { BONES, FAR_BONES } from '../skeleton/stand.js';
 import { BODEN_Y } from '../poses/generator.js';
 
 const BEINGLIED = new Set(Object.values(BEIN).flatMap(b => b.kette.slice(1)));
@@ -103,6 +104,9 @@ export function glaetter({ ruckMax = RUCK_MAX, beschl = UEBERGANG_BESCHL } = {})
 function versetzt(pose, wx, O) {
   const J = { ...pose.joints };
   for (const [n, o] of Object.entries(O)) if (J[n] && !BEINGLIED.has(n) && (o.x || o.y)) J[n] = { x: J[n].x + o.x, y: J[n].y + o.y };
+  // bones keep their length (Patrick 15.12.2026: skin like rubber otherwise)
+  knochenTreu(J, pose.joints, { beine: false });
+  for (const d of Object.values(BEIN)) { const k = d.kette[0]; if (J[k]) O = { ...O, [k]: { x: J[k].x - pose.joints[k].x, y: J[k].y - pose.joints[k].y } }; }
   for (const d of Object.values(BEIN)) {
     const k = d.kette, op = O[k[0]];
     if (!op || !(op.x || op.y) || !J[d.pfote]) continue;
@@ -114,4 +118,86 @@ function versetzt(pose, wx, O) {
     }
   }
   return { ...pose, joints: J };
+}
+
+const KINDER = (() => { const k = {}; for (const [a, b] of [...BONES, ...FAR_BONES]) (k[a] ||= []).push(b); return k; })();
+const WURZELN = (() => { const e = new Set([...BONES, ...FAR_BONES].map(b => b[1])); return [...new Set([...BONES, ...FAR_BONES].map(b => b[0]))].filter(n => !e.has(n)); })();
+
+/** Rebuilds trunk, neck and tail from the roots so that every bone has its
+ * length from `roh` again; directions come from the moved joints `J`.
+ * Leg joints below the pivots are left alone (they follow their pivot).
+ * Changes `J` in place. */
+export function knochenTreu(J, roh, { beine = true } = {}) {
+  const vorher = Object.fromEntries(Object.values(BEIN).map(d => [d.kette[0], J[d.kette[0]] && { ...J[d.kette[0]] }]));
+  const besuch = n => {
+    for (const c of KINDER[n] || []) {
+      if (BEINGLIED.has(c) || !J[c] || !roh[c] || !J[n] || !roh[n]) continue;
+      const L = Math.hypot(roh[c].x - roh[n].x, roh[c].y - roh[n].y);
+      const dx = J[c].x - J[n].x, dy = J[c].y - J[n].y, l = Math.hypot(dx, dy) || 1;
+      J[c] = { x: J[n].x + dx / l * L, y: J[n].y + dy / l * L };
+      besuch(c);
+    }
+  };
+  for (const r of WURZELN) besuch(r);
+  // the legs hang on their pivots: moved along with them
+  if (beine) for (const d of Object.values(BEIN)) {
+    const a = vorher[d.kette[0]], b = J[d.kette[0]];
+    if (!a || !b || (a.x === b.x && a.y === b.y)) continue;
+    // as in versetzt: a standing paw stays, the leg above it bends along
+    const k = d.kette, ip = k.indexOf(d.pfote), frei = J[d.pfote] ? Math.max(0, Math.min(1, (BODEN_Y - 9 - J[d.pfote].y) / 15)) : 1;
+    for (let i = 1; i < k.length; i++) if (J[k[i]]) {
+      const g = i >= ip ? frei : 1 - (1 - frei) * i / ip;
+      J[k[i]] = { x: J[k[i]].x + (b.x - a.x) * g, y: J[k[i]].y + (b.y - a.y) * g };
+    }
+  }
+  return J;
+}
+
+/** Skin corrections (pose-space folds, see animated-contour.js) change
+ * with the movement: at a hand-over (pose → gait, gait → pose, end of a
+ * pose blend) one set ends and another begins in a single frame, and the
+ * skin jumped in or out (Patrick 15.12.2026: "wie Gummi"). When the weight
+ * of any correction jumps by more than HAUT_SPRUNG, the corrections shown
+ * last frame cross-fade into the new ones over HAUT_ZEIT seconds; a fixed
+ * point among the old ones moves with the joint next to it. */
+export const HAUT_ZEIT = .25, HAUT_SPRUNG = .08;
+export function hautGlaetter() {
+  let alt = [], altGewicht = null, altJ = null, alte = null, g = 1;
+  const schluessel = c => c.point ? `${c.cmd}@p` : `${c.cmd}:${c.from ?? ''}:${c.to ?? ''}:${c.t ?? ''}:${c.dy ?? 0}`;
+  const gewichte = list => {
+    const m = new Map();
+    for (const c of list) m.set(schluessel(c), (m.get(schluessel(c)) || 0) + (c.weight ?? 1));
+    return m;
+  };
+  const naechster = (J, q) => {
+    let best = null, bd = Infinity;
+    for (const [n, j] of Object.entries(J)) if (j && Number.isFinite(j.x)) { const d = Math.hypot(j.x - q.x, j.y - q.y); if (d < bd) { bd = d; best = n; } }
+    return best;
+  };
+  // old corrections follow the skeleton: fixed points move with their joint
+  const mitziehen = (list, J) => list.map(c => {
+    if (!c.point || !altJ) return c;
+    const n = naechster(altJ, c.point);
+    return n && J[n] ? { ...c, point: { x: c.point.x + J[n].x - altJ[n].x, y: c.point.y + J[n].y - altJ[n].y } } : c;
+  });
+  return {
+    anwenden(p, dt) {
+      const J = p.joints, neu = p.correctives || [], gw = gewichte(neu);
+      if (alte) alte = mitziehen(alte, J);
+      if (altGewicht) {
+        let sprung = false;
+        for (const k of new Set([...gw.keys(), ...altGewicht.keys()])) if (Math.abs((gw.get(k) || 0) - (altGewicht.get(k) || 0)) > HAUT_SPRUNG) { sprung = true; break; }
+        // start (again) from what was shown last frame
+        if (sprung) { alte = mitziehen(alt, J); g = 0; }
+      }
+      altGewicht = gw;
+      g = Math.min(1, g + dt / HAUT_ZEIT);
+      if (g >= 1) alte = null;
+      const e = g * g * (3 - 2 * g);
+      const out = alte ? [...alte.map(c => ({ ...c, weight: (c.weight ?? 1) * (1 - e) })), ...neu.map(c => ({ ...c, weight: (c.weight ?? 1) * e }))].filter(c => c.weight > 1e-3) : neu;
+      alt = out;
+      altJ = Object.fromEntries(Object.entries(J).map(([n, q]) => [n, q && Number.isFinite(q.x) ? { x: q.x, y: q.y } : q]));
+      return out.length ? { ...p, correctives: out } : p;
+    },
+  };
 }

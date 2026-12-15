@@ -52,3 +52,14 @@ Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf fü
 - Kamera folgt dem Widerrist in der Welt; der Rahmen einer Pose darf springen, das Bild nicht.
 
 Grenzen: die Rutenspitze liegt im Preset Platz unter der Bodenlinie, und eine Hinterpfote rutscht beim Platz aus dem Stand bis 7 px (beides vorher schon im Preset). Schlafen, Spielverbeugung usw. sind noch nicht als Knöpfe da.
+
+## Haut ohne Gummi (15.12.2026)
+
+Patrick: „die Haut zieht sich … nach innen oder außen … wie Gummi“.
+
+- Ursache: Haut-Korrekturen (Falten von Sitz/Platz, `correctives`) endeten bei einer Übergabe (Pose → Gang, Ende einer Überblendung) in einem Bild. Die Haut sprang bis 57 px/Bild² (Oberarm vorn, Ellbogen, Flanke).
+- `hautGlaetter` (glaetten.js): Springt ein Korrekturgewicht um mehr als `HAUT_SPRUNG` (0,08), blenden die zuletzt gezeigten Korrekturen über `HAUT_ZEIT` (0,25 s) in die neuen über. Feste Punkte wandern mit dem nächsten Gelenk.
+- In `verbinde` folgen feste Korrekturpunkte dem nächsten Gelenk (sonst zieht der Sprung die Haut zum alten Ort zurück).
+- Körperwelle schwächer, Knochenlängen bleiben beim Glätten (`knochenTreu`).
+- Test: alle 56 Befehlswechsel, Rumpf-Haut < 12 px/Bild² (vorher 57, jetzt 9,6).
+- Geprüft und verworfen: Dual-Quaternion-Skinning (kein sichtbarer Unterschied), Form-Erhalt über Nachbarpunkte (Beine lösten sich von den Knochen).

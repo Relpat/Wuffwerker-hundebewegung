@@ -182,10 +182,24 @@ export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {},
   // Mid-way the blended trunk can sit a little lower than in both poses: the
   // joints stop at their limits (as in the gaits), the paw may lift by a few px.
   begrenzeGelenke(J);
-  const korr = (p, w) => (p.correctives || []).map(c => ({ ...c, weight: (c.weight ?? 1) * w }));
+  // A corrective that pulls the outline towards a fixed point was made for the
+  // pose's own frame: the point moves along with the joint it sits next to,
+  // otherwise the skin is pulled back to where the pose was (rubber, Patrick 15.12.2026).
+  const naechster = (P, q) => {
+    let best = null, bd = Infinity;
+    for (const [n, j] of Object.entries(P.joints)) if (j && Number.isFinite(j.x) && J[n]) { const d = Math.hypot(j.x - q.x, j.y - q.y); if (d < bd) { bd = d; best = n; } }
+    return best;
+  };
+  const korr = (p, w) => (p.correctives || []).map(c => {
+    if (!c.point) return { ...c, weight: (c.weight ?? 1) * w };
+    const n = naechster(p, c.point);
+    const point = n ? { x: c.point.x + J[n].x - p.joints[n].x, y: c.point.y + J[n].y - p.joints[n].y } : c.point;
+    return { ...c, point, weight: (c.weight ?? 1) * w };
+  });
   const sM = (sH + sV) / 2;
   return {
     ...(sM < .5 ? A : B), joints: J, correctives: [...korr(A, 1 - sM), ...korr(B, sM)],
     trunk: sM < .5 ? A.trunk : B.trunk, gelenke: pruefeGelenke(J), verbindung: { dx, pfoten },
   };
 }
+
