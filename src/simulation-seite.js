@@ -78,17 +78,19 @@ function merkeSpuren() {
   spuren = spuren.filter(p => p.x > links).slice(-MAX_SPUREN);
 }
 
-let letzte = 0;
+let letzte = 0, offen = 0;
+const SCHRITT = 1 / 120;
 function takt(jetzt) {
   const dt = letzte ? Math.min((jetzt - letzte) / 1000, .05) : 0;
   letzte = jetzt;
   if (!pausiert) {
     const faktor = Number($('#sim-tempo').value);
-    // small sub-steps keep the paw logic exact at any frame rate
-    let rest = dt * faktor;
-    while (rest > 1e-6) {
-      const h = Math.min(rest, 1 / 120);
-      pose = sim.schritt(h); merkeSpuren(); rest -= h;
+    // equal sub-steps of 1/120 s keep the paw logic exact at any frame
+    // rate; the rest waits for the next frame (a tiny rest step threw the
+    // smoothing off, Patrick 15.12.2026: "fliegt weg")
+    offen += dt * faktor;
+    while (offen >= SCHRITT) {
+      pose = sim.schritt(SCHRITT); merkeSpuren(); offen -= SCHRITT;
       kamera = kameraZiel(pose);
     }
     zeichne();
