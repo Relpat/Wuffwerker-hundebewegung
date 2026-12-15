@@ -144,3 +144,15 @@ test('no joint jumps between neighbouring steps of a transition', () => {
     }
   }
 });
+
+test('every pose has a real duration; energy sets it between lively and tired', async () => {
+  const { dauerBei, ablauf } = await import('../src/poses/timing.js');
+  for (const [name, p] of Object.entries(PRESETS)) {
+    assert.ok(Array.isArray(p.dauer) && p.dauer[0] > 0 && p.dauer[0] < p.dauer[1], `${name}: dauer [schnell, langsam]`);
+    assert.equal(dauerBei(p.dauer, 1), p.dauer[0]);
+    assert.equal(dauerBei(p.dauer, 0), p.dauer[1]);
+  }
+  // a tired dog overshoots less than a lively one
+  const peak = e => Math.max(...Array.from({ length: 101 }, (_, i) => ablauf(i / 100, 'versatz', e).rumpf));
+  assert.ok(peak(0) < peak(1));
+});

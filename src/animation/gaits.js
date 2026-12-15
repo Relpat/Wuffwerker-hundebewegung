@@ -70,7 +70,7 @@ export function solveLeg(root, target, upper, lower, bend) {
  * toe length and its stand direction (radians) of the leg. */
 export const ROLL = .12;
 export const ROLL_MAX = 40 * Math.PI / 180;
-export function pawPath(time, gait, offset, { toe = 0, toeAngle = 0 } = {}) {
+export function pawPath(time, gait, offset, { toe = 0, toeAngle = 0, lift = gait.lift, frueh = 0 } = {}) {
   if (!gait.stride) return { x: 0, y: 0, support: true, u: 0, roll: 0, b: 0 };
   const phase = ((time/gait.period + offset) % 1 + 1) % 1;
   const s = gait.stance, reach = s*gait.stride / 2;
@@ -86,7 +86,10 @@ export function pawPath(time, gait, offset, { toe = 0, toeAngle = 0 } = {}) {
   const x0 = reach - s*gait.stride + o.dx, x1 = reach, v = -gait.stride*(1 - s);
   const u2 = u*u, u3 = u2*u;
   const x = (2*u3 - 3*u2 + 1)*x0 + (u3 - 2*u2 + u)*v + (-2*u3 + 3*u2)*x1 + (u3 - u2)*v;
-  const y = o.dy*(1 - smooth(u)) - gait.lift*Math.sin(Math.PI*u)**2;
+  // `frueh` > 0 moves the highest point forward in the swing (the hind paw is
+  // picked up at once, stifle and hock fold early); the slope stays finite
+  const w = u + frueh*u*(1 - u);
+  const y = o.dy*(1 - smooth(u)) - lift*Math.sin(Math.PI*w)**2;
   return { x, y, support: false, u, roll: ROLL_MAX*(1 - smooth(u)), b: 1 };
 }
 
@@ -101,6 +104,23 @@ export function swingFlex(u, max = 1, start = 0) {
   if (u < .5) return max;
   return max*(1 - smooth((u - .5)/.38));
 }
+/** Toes in the swing (Patrick 15.12.2026): they hang loose, pointing down
+ * (absolute direction, radians), from soon after lift-off until shortly
+ * before touchdown, when they turn flat to land. */
+export const ZEHEN_HAENGEN = 78 * Math.PI / 180;
+export const haengen = u => smooth(u / .25) * (1 - smooth((u - .72) / .25));
+const lerpWinkel = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+/** The toe joint bends only so far: toes turn towards hanging by at most
+ * ZEHEN_MAX from where the paw carries them. */
+export const ZEHEN_MAX = 35 * Math.PI / 180;
+const haengend = (starr, u) => {
+  const d = Math.atan2(Math.sin(ZEHEN_HAENGEN - starr), Math.cos(ZEHEN_HAENGEN - starr));
+  return starr + Math.max(-ZEHEN_MAX, Math.min(ZEHEN_MAX, d)) * haengen(u);
+};
+/** Hind swing (Patrick 15.12.2026: hind legs looked stiff): the paw is
+ * picked up higher and early, so stifle and hock fold right after lift-off
+ * as in a real trot, instead of trailing stretched. */
+export const HIND_HUB = 1.2, HIND_FRUEH = .45;
 /** Carpal fold during roll-off (degrees, share of the swing maximum). */
 const ROLL_FLEX = 35;
 
@@ -117,9 +137,11 @@ function placeLimbs(joints, gait, paths, FAR_BIND) {
   const front = path => {
     const cMax = gait.carpalFlex || 0;
     const c = path.u === 0 ? ROLL_FLEX*path.b : swingFlex(path.u, cMax, ROLL_FLEX);
-    // toes: planted during roll-off, curled a little in mid swing, flat again at touchdown
-    const toeDir = path.u === 0 ? FRONT.toeAngle + path.roll : null;
+    // toes: planted during roll-off, pulled off the floor last, then they
+    // hang loose (point down) in the swing and lie flat again at touchdown
     const toeRel = path.u === 0 ? 0 : (ROLL_MAX/DEG - ROLL_FLEX)*(1 - smooth(path.u/.4)) + 12*Math.sin(Math.PI*Math.min(1, path.u/.88));
+    const toeDir = path.u === 0 ? FRONT.toeAngle + path.roll
+      : haengend(FRONT.toeAngle + (c + toeRel)*DEG, path.u);
     return { carpalFlex: c*DEG, toeFlex: toeRel*DEG, toeDir };
   };
   const target = (paw, pivot, offset, path) => ({
@@ -129,8 +151,9 @@ function placeLimbs(joints, gait, paths, FAR_BIND) {
   // keeps them in their range. Roll-off and toe curl come from toeFlex, the
   // pad height from the path (toeDrop of solveHind adds nothing at flex ≤ roll).
   const hind = (paw, pivot, offset, path) => {
-    const t = target(paw, pivot, offset, { ...path, y: path.y*.7 });
-    const curl = path.u === 0 ? path.roll : ROLL_MAX*(1 - smooth(path.u)) + 10*DEG*Math.sin(Math.PI*path.u);
+    const t = target(paw, pivot, offset, path);
+    const curl0 = path.u === 0 ? path.roll : ROLL_MAX*(1 - smooth(path.u)) + 10*DEG*Math.sin(Math.PI*path.u);
+    const curl = path.u === 0 ? curl0 : haengend(HIND.toeAngle + curl0, path.u) - HIND.toeAngle;
     // solveHind lifts the pad by toeDrop(curl); take that back out so the pad follows the path
     const drop = HIND.toe*Math.max(0, Math.sin(HIND.toeAngle + curl) - Math.sin(HIND.toeAngle));
     return solveHind(joints[pivot === JOINTS.hip ? 'hip' : 'farHip'], { x: t.x, y: t.y + drop }, { toeFlex: curl });
@@ -141,6 +164,18 @@ function placeLimbs(joints, gait, paths, FAR_BIND) {
     [true, 'front', solveFrontPad(joints.farScapula, target(FAR_BIND.farFrontPaw, FAR_BIND.farScapula, c.front, paths.frontFar), front(paths.frontFar))],
     [true, 'hind', hind(FAR_BIND.farHindPaw, FAR_BIND.farHip, c.hind, paths.hindFar)],
   ];
+  // hanging toes never reach below the floor: they turn up just far enough
+  for (const [isFar, kind, solved] of legs) {
+    const paw = kind === 'front' ? 'frontPaw' : 'hindPaw', toe = kind === 'front' ? 'frontToe' : 'hindToe';
+    const boden = (isFar ? FAR_BIND[far(toe)] : JOINTS[toe])[1];
+    const p = solved[paw], q = solved[toe];
+    if (q.y > boden + 1e-6) {
+      const L = Math.hypot(q.x - p.x, q.y - p.y), a = Math.atan2(q.y - p.y, q.x - p.x);
+      const z = Math.asin(Math.max(-1, Math.min(1, (boden - p.y) / L)));
+      const b = Math.abs(lerpWinkel(a, z, 1) - a) <= Math.abs(lerpWinkel(a, Math.PI - z, 1) - a) ? z : Math.PI - z;
+      solved[toe] = { x: p.x + Math.cos(b) * L, y: p.y + Math.sin(b) * L };
+    }
+  }
   let error = 0;
   for (const [isFar, kind, solved] of legs) {
     for (const name of LIMB_NAMES[kind]) joints[isFar ? far(name) : name] = solved[name];
@@ -162,7 +197,7 @@ export function poseAt(mode = 'stand', time = 0, { bodyMotion = true, headMotion
   const tail = tailAt(mode,time,{enabled:tailMotion,expression:tailExpression});
   const trunk = trunkPose(body, head, tail);
   const joints = posedTrunk(trunk, FAR_BIND);
-  const paths=Object.fromEntries(Object.entries(gait.offsets).map(([key,offset])=>[key,pawPath(time,gait,offset,key.startsWith('front')?{toe:FRONT.toe,toeAngle:FRONT.toeAngle}:{toe:HIND.toe,toeAngle:HIND.toeAngle})]));
+  const paths=Object.fromEntries(Object.entries(gait.offsets).map(([key,offset])=>[key,pawPath(time,gait,offset,key.startsWith('front')?{toe:FRONT.toe,toeAngle:FRONT.toeAngle}:{toe:HIND.toe,toeAngle:HIND.toeAngle,lift:gait.lift*HIND_HUB,frueh:HIND_FRUEH})]));
   const targetError = placeLimbs(joints, gait, paths, FAR_BIND);
   // Joints never leave their anatomical range (gelenke.js).
   begrenzeGelenke(joints);

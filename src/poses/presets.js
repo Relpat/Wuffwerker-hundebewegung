@@ -47,16 +47,22 @@ const streckHinten = amount => [R.hind[1], R.tailUnder[0]].map(cmd => ({ cmd, fr
 
 export const PRESETS = Object.freeze({
   locker: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.6, 1],
     label: 'Locker stehen', gruppe: 'Grundposen',
     text: 'Entspannt, Gewicht gleich verteilt, Rute locker.',
     rute: 'calm',
   },
   sitz: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.9, 1.6],
     label: 'Sitz', gruppe: 'Grundposen', text: 'Gerader Sitz, Vorderbeine senkrecht.', basis: 'sitz',
     // the chest sinks a little between the shoulder blades
     rumpf: { schulterblatt: [0, 10] },
   },
   platz: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [1.6, 2.8],
     label: 'Platz', gruppe: 'Grundposen', text: 'Sphinx-Platz: Brust und Ellbogen am Boden, Hinterbeine untergeschlagen.',
     // Joint limits (gelenke.js, 15.12.2026): upper arm steeper so the elbow
     // closes to 42° (was 26°), loin and pelvis round so the hip stays ≥ 50°,
@@ -82,6 +88,8 @@ export const PRESETS = Object.freeze({
       { cmd: R.hind[0], from: R.hind[0] - 1, to: R.hind[0] + 1, t: .5, weight: smooth(teile.hinten / .3) }],
   },
   pfote: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [1.8, 3.2],
     label: 'Pfote geben', gruppe: 'Tricks', text: 'Aus dem Sitz hebt Lenny die nahe Vorderpfote nach vorn.', basis: 'sitz',
     // first sit, then lift the paw (Patrick 15.12.2026: not both at once)
     folge: { sitz: [0, .6], pfote: [.5, 1] },
@@ -90,6 +98,8 @@ export const PRESETS = Object.freeze({
     beine: { vorn: { winkel: [60, 75, -5, 15, 30] } },
   },
   spielverbeugung: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.6, 1.2],
     label: 'Spielverbeugung', gruppe: 'Körpersprache', text: 'Vorne tief, Po hoch, Rute wedelt: Lass uns spielen!',
     // elbows close to 40° at most (gelenke.js; was 13°): upper arm steeper, chest a little higher
     // the front goes down first, the rear stays up
@@ -108,6 +118,8 @@ export const PRESETS = Object.freeze({
     korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.throat[1], R.front[0] + 1])],
   },
   schnueffeln: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.8, 1.5],
     label: 'Schnüffeln', gruppe: 'Körpersprache', text: 'Nase am Boden, Rute locker.',
     rumpf: { vorn: -62, vor: 14 },
     kopf: { hals: 70, kopf: -14 },
@@ -115,6 +127,8 @@ export const PRESETS = Object.freeze({
     rute: 'calm',
   },
   starr: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.4, .8],
     label: 'Starr, fixierend', gruppe: 'Körpersprache', text: 'Steif, Gewicht nach vorn, Kopf hoch, Rute hoch und steif.',
     rumpf: { vorn: 6, vor: 12 },
     kopf: { hals: -18, kopf: 4 },
@@ -122,6 +136,8 @@ export const PRESETS = Object.freeze({
     // paws stay on their spots (Patrick 15.12.2026), the body leans forward
   },
   angst: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.5, 1],
     label: 'Angst, geduckt', gruppe: 'Körpersprache', text: 'Geduckt mit gebeugten Beinen, Gewicht nach hinten, Rute eingeklemmt.',
     rumpf: { vorn: -46, hinten: -62, vor: -18, lende: -10, becken: 10 },
     kopf: { hals: 22, kopf: -4 },
@@ -131,12 +147,16 @@ export const PRESETS = Object.freeze({
     darstellung: { mimik: 'angst' },
   },
   wegsehen: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [.6, 1.2],
     label: 'Wegsehen', gruppe: 'Körpersprache', text: 'Beschwichtigen: Kopf abgewandt, Körper ruhig.',
     kopf: { hals: 8 },
     rute: 'calm',
     darstellung: { kopfZurueck: true, mimik: 'wegsehen' },
   },
   schlafen: {
+    // transition in seconds [lively, tired] (estimate; Patrick 15.12.2026: real durations)
+    dauer: [4, 7],
     label: 'Schlafen', gruppe: 'Ruhe',
     text: 'Auf dem Bauch, Hinterbeine nach hinten und Vorderbeine nach vorn gestreckt, Kopf zwischen den Pfoten am Boden, Augen zu.',
     // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
