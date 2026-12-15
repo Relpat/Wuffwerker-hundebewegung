@@ -51,7 +51,7 @@ function zeichne() {
     svg = svg.replace('</svg>', `${spurenSvg(w.x)}</svg>`);
   } else {
     svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
-      + boden(w.x) + spurenSvg(w.x) + lennyGroup(pose, { kopf: lennyKopf, farben: LENNY_FARBEN, id: 'sim' }) + '</svg>';
+      + boden(w.x) + spurenSvg(w.x) + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick }), farben: LENNY_FARBEN, id: 'sim' }) + '</svg>';
   }
   $('#sim-stage').innerHTML = svg;
   $('#sim-status').textContent = status(w);

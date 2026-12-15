@@ -94,20 +94,31 @@ export const lennyBewegung = Object.entries(lennyKeys).map(([n, k]) => `@keyfram
 // Vorbild ist der echte Lenny (Lagotto Romagnolo): wolliges, helles Fell, helles Apricot-Schlappohr, rostbrauner Bart, braune Nase.
 // Zeigt nach links (mit spiegeln nach rechts), x/y ist die Nasenspitze, dreh dreht um die Nase.
 // mimik: siehe mimiken unten (Ohren, Augen, Brauen, Maul je Gefühl), augen: "zu" heißt wie bisher "schlafen".
+// blick: 0 = schaut zum Leser (Halbprofil, Standard), 1 = schaut nach vorn in Laufrichtung (Seitenprofil),
+//   Zwischenwerte drehen den Kopf (Simulation im Rig: schnelle Gangarten schauen nach vorn).
 // halsband: true mit Ring für die Leine (Ring liegt bei Nase + 298/62 mal s, gespiegelt -298).
 // Bewegung: Teile tragen Klassen (l-…), die Keyframes stehen in lennyBewegung und laufen nur in bewegten Bildern.
-export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'freundlich', augen, halsband = false }) {
+export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'freundlich', augen, halsband = false, blick = 0 }) {
   const name = augen === 'zu' ? 'schlafen' : mimiken[mimik] ? mimik : 'freundlich'
   const m = mimiken[name]
   const rund0 = 'stroke-linecap="round" fill="none"'
-  const kopf = [[-14, -26], [40, -50], [96, -80], [118, -128], [168, -166], [236, -170], [292, -138], [326, -82], [330, -20], [308, 34], [258, 66], [190, 76], [128, 72], [66, 70], [14, 54], [-18, 22]]
-  const bart = [[-14, 8], [30, 0], [84, 8], [128, 26], [146, 54], [118, 76], [62, 76], [12, 60], [-14, 34]]
+  const b = Math.max(0, Math.min(1, blick))
+  // Seitenprofil (blick 1): Fang länger und flacher, Stopp weiter hinten, Kinn schmaler.
+  const mische = (a, z) => b ? a.map(([x0, y0], i) => [+(x0 + (z[i][0] - x0) * b).toFixed(1), +(y0 + (z[i][1] - y0) * b).toFixed(1)]) : a
+  const kopf = mische([[-14, -26], [40, -50], [96, -80], [118, -128], [168, -166], [236, -170], [292, -138], [326, -82], [330, -20], [308, 34], [258, 66], [190, 76], [128, 72], [66, 70], [14, 54], [-18, 22]],
+    [[-16, -22], [36, -38], [92, -52], [132, -100], [172, -150], [236, -164], [292, -136], [326, -82], [330, -20], [308, 34], [258, 66], [190, 70], [128, 56], [66, 46], [14, 34], [-18, 12]])
+  const bart = mische([[-14, 8], [30, 0], [84, 8], [128, 26], [146, 54], [118, 76], [62, 76], [12, 60], [-14, 34]],
+    [[-12, 6], [30, 2], [84, 6], [134, 20], [156, 44], [126, 62], [66, 60], [14, 46], [-12, 26]])
+  // Augen: das ferne Auge verschwindet hinter dem Fang, das nahe rückt nach hinten und wird schmaler.
+  const zahl = v => +v.toFixed(1)
+  const augeFern = b ? [zahl(92 + 24 * b), zahl(-68 - 4 * b)] : [92, -68]
+  const augeNah = b ? [zahl(156 - 2 * b), zahl(-64 - 22 * b)] : [156, -64]
   // Ohr hängt bei (240/-116). Positiv = nach hinten angelegt (Angst), negativ = gespitzt und angehoben (Neugier).
   const ohrLage = m.ohr < 0 ? `translate(252 ${-116 + m.ohr * 1.4}) rotate(${-m.ohr * 0.35}) scale(1 .9)` : `translate(240 -116) rotate(${-m.ohr})${m.ohr > 40 ? ' scale(.88 .74)' : ''}`
   const ohr = `<g class="l-ohr l-o-${name}"><g transform="${ohrLage}"><path d="${wolke([[-26, -6], [10, -14], [38, 20], [46, 80], [36, 150], [6, 176], [-30, 160], [-46, 100], [-44, 40]], 22)}" fill="${f.fellOhr}"/>`
     + `<path d="${rund([[-8, 30], [20, 40], [24, 110], [0, 150], [-22, 120], [-26, 60]])}" fill="${f.fellOhrDunkel}" fill-opacity=".55"/></g></g>`
-  const auge = ([cx, cy], g) => {
-    const rx = 15 * g
+  const auge = ([cx, cy], g, breit = 1) => {
+    const rx = 15 * g * breit
     const ry = 17 * g
     const pupille = (px, py, r, glanz) => `<g class="l-pupille"><circle cx="${px}" cy="${py}" r="${r}" fill="${f.navy}"/><circle cx="${px + r * 0.3}" cy="${py - r * 0.45}" r="${glanz * g}" fill="${f.creme}"/></g>`
     switch (m.auge) {
@@ -139,9 +150,9 @@ export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'fr
     + `<path d="${wolke(kopf, 28)}" fill="${f.fell}"/>`
     + (halsband ? `<path d="M236 62C262 84 300 74 314 40" stroke="${f.rot}" stroke-width="18" fill="none" stroke-linecap="round"/><circle cx="298" cy="62" r="10" fill="none" stroke="${f.metallDunkel}" stroke-width="6"/>` : '')
     + `<path d="${wolke(bart, 26)}" fill="${f.fellBart}" fill-opacity=".42"/>`
-    + `<ellipse cx="168" cy="-22" rx="17" ry="10" fill="${f.rotHell}" fill-opacity=".3"/>`
-    + `<g class="l-augen l-a-${name}">${auge([92, -68], 0.75)}${auge([156, -64], 1)}</g>`
-    + `<g class="l-brauen l-b-${name}">${braue([92, -68], 0.75, false)}${braue([156, -64], 1, true)}</g>`
+    + `<ellipse cx="${b ? zahl(168 + 14 * b) : 168}" cy="${b ? zahl(-22 - 6 * b) : -22}" rx="17" ry="10" fill="${f.rotHell}" fill-opacity=".3"/>`
+    + `<g class="l-augen l-a-${name}">${b < 1 ? (b ? `<g opacity="${zahl(1 - b)}">${auge(augeFern, 0.75, 1 - 0.6 * b)}</g>` : auge(augeFern, 0.75)) : ''}${b ? auge(augeNah, 1, 1 - 0.3 * b) : auge(augeNah, 1)}</g>`
+    + `<g class="l-brauen l-b-${name}">${b < 1 ? (b ? `<g opacity="${zahl(1 - b)}">${braue(augeFern, 0.75, false)}</g>` : braue(augeFern, 0.75, false)) : ''}${braue(augeNah, 1, true)}</g>`
     + maul
     + `<g class="l-nase l-n-${name}"><ellipse cx="2" cy="-6" rx="27" ry="22" fill="${f.nase}"/><ellipse cx="-6" cy="-14" rx="9" ry="5" fill="#FFFFFF" fill-opacity=".45"/></g>`
     + ohr

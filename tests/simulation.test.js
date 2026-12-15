@@ -98,3 +98,16 @@ test('commands are idempotent and unknown commands throw', () => {
   assert.equal(sim.befohlen, 'walk');
   assert.throws(() => sim.befehl('fliegen'));
 });
+
+test('pace: hind paw sets down shortly before the fore paw of the same side', () => {
+  const landung = { hindNear: [], frontNear: [] }, last = {};
+  lauf([[0, 'pace']], 8, p => {
+    for (const b of ['hindNear', 'frontNear']) { const f = p.welt.pfoten[b]; if (f.steht && last[b] === false && p.time > 4) landung[b].push(p.time); last[b] = f.steht; }
+  });
+  const period = 1.0;
+  for (const t of landung.frontNear) {
+    const vor = landung.hindNear.filter(h => h <= t).at(-1);
+    const d = (t - vor) / period;
+    assert.ok(d > .02 && d < .09, `Abstand hinten→vorn ${d.toFixed(3)}`);
+  }
+});

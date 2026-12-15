@@ -28,3 +28,10 @@ Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf fü
 - Nur Gangarten und Stehen. Sitz, Platz und Pfote aus der Bewegung kommen in Stufe S3.
 - Das Tempo der Gangarten ist das der Studie (Gehen 31 cm/s, Trab 69 cm/s). Echte Hunde gehen schneller; das ist noch nicht kalibriert.
 - Galopp fehlt weiterhin.
+
+## Nachträge 15.12.2026
+
+- Kopf: Bei Trab, Laufen und Passgang schaut Lenny nach vorn (Seitenprofil, `lennyKopf({ blick: 1 })`), bei Stehen und Gehen zum Leser. Die Drehung folgt der Gangmischung.
+- Passgang leicht versetzt: das Hinterbein setzt 5 % des Zyklus vor dem Vorderbein derselben Seite auf (`PASS_VERSATZ`, nur in der Simulation; `gaits.js` behält v7.5.1).
+- Anlaufen in der Phasenfolge der Gangart, kein Flug beim Start in den Passgang.
+- Angehobene Pfoten haben eine runde Sohle (`fell.js`).

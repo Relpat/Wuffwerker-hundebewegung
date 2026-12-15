@@ -66,6 +66,14 @@ const HUB_MIN = .4;
 /** Neck compensation per gait (head.js). */
 const KOPF = Object.freeze({ walk: .7, trot: 1, run: 1.2, pace: .78 });
 
+/** Phase offsets per gait. Pace (Patrick 15.12.2026, "leicht versetzt"):
+ * lateral pairs, but the hind paw sets down about 5 % of the cycle before the
+ * fore paw of the same side. gaits.js keeps the exact v7.5.1 values. */
+export const PASS_VERSATZ = .05;
+const OFFSETS = Object.freeze(Object.fromEntries(Object.keys(GAITS).map(g => [g, g === 'pace'
+  ? { ...GAITS.pace.offsets, frontNear: frac(GAITS.pace.offsets.frontNear - PASS_VERSATZ), frontFar: frac(GAITS.pace.offsets.frontFar - PASS_VERSATZ) }
+  : GAITS[g].offsets])));
+
 /** Gait speed in px/s (stride / period). */
 export const tempoVon = g => GAITS[g].stride / GAITS[g].period;
 
@@ -101,10 +109,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let befohlen = start === 'stand' ? 'stand' : startGang;
   let zeit = 0, phase = 0, weltX = 0;
   // Leg clocks and their offsets (follow the mix, continuous, no wrap jumps).
-  const offset = Object.fromEntries(BEINE.map(b => [b, GAITS[startGang].offsets[b]]));
+  const offset = Object.fromEntries(BEINE.map(b => [b, OFFSETS[startGang][b]]));
   let offsetVon = { ...offset };
   const beine = Object.fromEntries(BEINE.map(b => [b, {
-    p: start === 'stand' ? 0 : frac(GAITS[startGang].offsets[b]),
+    p: start === 'stand' ? 0 : frac(OFFSETS[startGang][b]),
     // world x of the planted pad (stance) / lift-off pad (swing)
     x: zentrum(b, start === 'stand' ? 'stand' : startGang, FAR_BIND),
     zuHause: start === 'stand',
@@ -128,7 +136,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     const g = GAITS[gang], a = g.stance - ROLL - .02;
     let best;
     for (const anker of BEINE) {
-      const p = Object.fromEntries(BEINE.map(b => [b, frac(g.offsets[b] - g.offsets[anker] + a + 1e-9)]));
+      const p = Object.fromEntries(BEINE.map(b => [b, frac(OFFSETS[gang][b] - OFFSETS[gang][anker] + a + 1e-9)]));
       const luft = BEINE.filter(b => p[b] > a + 1e-6).length;
       if (!best || luft < best.luft) best = { anker, p, luft };
     }
@@ -136,7 +144,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       const p = best.p[b] > a + 1e-6 ? 0 : best.p[b];
       Object.assign(beine[b], { p, zuHause: false, ohneRoll: false, schwingt: false, los: null });
     }
-    phase = a - frac(g.offsets[best.anker]);
+    phase = a - frac(OFFSETS[gang][best.anker]);
   }
 
   function befehl(ziel) {
@@ -195,7 +203,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     // Offsets follow the mix by the shortest way round.
     const sw = smooth(w);
     for (const b of BEINE) {
-      const zielO = mische(nach, x => GAITS[x].offsets[b]);
+      const zielO = mische(nach, x => OFFSETS[x][b]);
       offset[b] = offsetVon[b] + wrap(zielO - offsetVon[b]) * sw;
     }
     if (!ruht) phase += dt / g.period;
@@ -287,7 +295,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
     return {
       mode: 'simulation', time: zeit, joints, trunk, body, head, support, targetError, farBind: FAR_BIND, correctives,
-      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten },
+      // Head (Patrick 15.12.2026): trot, run and pace look ahead, stand and walk at the reader.
+      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten, blick: k * ((m.trot || 0) + (m.run || 0) + (m.pace || 0)) },
     };
   }
 
