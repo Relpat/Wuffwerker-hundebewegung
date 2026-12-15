@@ -332,3 +332,22 @@ test('every command after every other: the skin never jumps in or out (no rubber
   }
   assert.ok(schlimmst.a < 12, `Haut-Punkt ${schlimmst.k} springt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
 });
+
+test('uneven steps (as on a phone): Lenny stays on the ground', () => {
+  // Patrick 15.12.2026: "wenn ich einen Button drücke … fliegt Lenny weg"
+  // (the page cut each frame into 1/120 s steps plus a tiny rest step)
+  const S = simulation();
+  const befehle = [[.5, 'walk'], [2, 'trot'], [3.5, 'sitz'], [6, 'run'], [8, 'platz'], [11, 'stand']];
+  let t = 0, z = 1;
+  const zufall = () => (z = (z * 16807) % 2147483647) / 2147483647;
+  for (let f = 0; f < 14 * 60; f++) {
+    const fr = 1 / 60 + (zufall() - .5) * .006;
+    for (const [ts, c] of befehle) if (ts >= t && ts < t + fr) S.befehl(c);
+    let rest = fr;
+    while (rest > 1e-6) {
+      const h = Math.min(rest, 1 / 120), p = S.schritt(h); rest -= h;
+      for (const [n, j] of Object.entries(p.joints)) if (n !== 'scapulaGleit' && j && Number.isFinite(j.y)) assert.ok(j.y > 0 && j.y < 520, `Gelenk bei y ${j.y} (${t.toFixed(2)} s)`);
+    }
+    t += fr;
+  }
+});

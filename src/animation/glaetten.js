@@ -32,6 +32,7 @@ export const UEBERGANG_BESCHL = 12000;
 
 export function glaetter({ ruckMax = RUCK_MAX, beschl = UEBERGANG_BESCHL } = {}) {
   let R1 = null, R2 = null;   // raw world positions of the last two frames
+  let dt1 = 0;                // length of the step before this one (s): steps may differ
   let D1 = null, D2 = null;   // displayed world positions of the last two frames
   // running hand-over: offsets O (displayed − raw) fading out as a Hermite
   // curve that starts with the gap in position AND speed and ends at rest
@@ -42,23 +43,26 @@ export function glaetter({ ruckMax = RUCK_MAX, beschl = UEBERGANG_BESCHL } = {})
     const R = {};
     for (const [n, j] of Object.entries(pose.joints)) if (j && Number.isFinite(j.x) && n !== 'scapulaGleit') R[n] = { x: j.x + wx, y: j.y };
     const merke = aus => {
-      R2 = R1; R1 = R; D2 = D1; D1 = {};
+      R2 = R1; R1 = R; D2 = D1; D1 = {}; dt1 = dt;
       for (const [n, j] of Object.entries(aus.joints)) if (R[n]) D1[n] = { x: j.x + wx, y: j.y };
       return aus;
     };
     if (!(dt > 0) || !R1) return merke(pose);
     // a cut (first frame, jump of the whole dog): start over
     if (Object.keys(R).some(n => R1[n] && Math.hypot(R[n].x - R1[n].x, R[n].y - R1[n].y) > SCHNITT)) { ueb = null; merke(pose); R2 = null; D2 = null; return pose; }
-    if (R2 && D2) {
+    if (R2 && D2 && dt1 > 0) {
       let a = 0;
-      for (const n in R) if (R1[n] && R2[n] && !BEINGLIED.has(n)) a = Math.max(a, Math.hypot(R[n].x - 2 * R1[n].x + R2[n].x, R[n].y - 2 * R1[n].y + R2[n].y) / (dt * dt));
+      // speeds over each step's own length (the page steps unevenly: a tiny
+      // rest step made the dog fly off, Patrick 15.12.2026)
+      const h = (dt + dt1) / 2;
+      for (const n in R) if (R1[n] && R2[n] && !BEINGLIED.has(n)) a = Math.max(a, Math.hypot((R[n].x - R1[n].x) / dt - (R1[n].x - R2[n].x) / dt1, (R[n].y - R1[n].y) / dt - (R1[n].y - R2[n].y) / dt1) / h);
       if (a > ruckMax) {
         // this frame: carry on as shown so far (also out of a running
         // hand-over); the new speed is measured next frame
         const O0 = {}, Valt = {};
         for (const n in R) {
           const p1 = D1[n] ?? R1[n] ?? R[n], p2 = D2[n] ?? R2[n] ?? p1;
-          Valt[n] = { x: (p1.x - p2.x) / dt, y: (p1.y - p2.y) / dt };
+          Valt[n] = { x: (p1.x - p2.x) / dt1, y: (p1.y - p2.y) / dt1 };
           O0[n] = BEINGLIED.has(n) ? { x: 0, y: 0 } : { x: p1.x + Valt[n].x * dt - R[n].x, y: p1.y + Valt[n].y * dt - R[n].y };
         }
         ueb = { O0, Valt, offen: true, t: 0, T: 0 };
