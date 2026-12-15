@@ -319,7 +319,8 @@ export const SITZ_SCHRITT = [.3, .62];
 function klebenderSitz(amount, params) {
   const p = sitPose(amount, { params });
   const fix = q => q.joints.frontPaw.x;
-  verschiebe(p.joints, JOINTS.frontPaw[0] - fix(p), p.correctives);
+  p.verschub = JOINTS.frontPaw[0] - fix(p);
+  verschiebe(p.joints, p.verschub, p.correctives);
   if (amount <= 0) return p;
   const p1 = sitPose(1, { params });
   verschiebe(p1.joints, JOINTS.frontPaw[0] - fix(p1));
