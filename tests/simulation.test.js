@@ -212,3 +212,23 @@ test('S3: sit or down into the run is a leap: forelegs stretch forward off the f
     assert.ok(vor > 80, `${pose}: Vorderpfote nur ${vor.toFixed(0)} px vor der Schulter`);
   }
 });
+
+test('springs: tail, neck and head follow with inertia, bones keep their length, even motion has no lag', () => {
+  const A = simulation(), B = simulation({ federn: false });
+  const plan = [[0.3, 'run'], [3, 'stand'], [5.5, 'sitz'], [8, 'run']];
+  let maxRute = 0, lagRuhig = 0, laenge = 0;
+  const L = (J, a, b) => Math.hypot(J[a].x - J[b].x, J[a].y - J[b].y);
+  for (let i = 0; i < 10 * 60; i++) {
+    const t = i / 60;
+    for (const [ts, c] of plan) if (Math.abs(ts - t) < 1e-6) { A.befehl(c); B.befehl(c); }
+    const a = A.schritt(1 / 60), b = B.schritt(1 / 60);
+    maxRute = Math.max(maxRute, Math.hypot(a.joints.tailTip.x - b.joints.tailTip.x, a.joints.tailTip.y - b.joints.tailTip.y));
+    // standing still in the sit for a while: everything at rest, in place
+    if (t > 7.5 && t < 8) lagRuhig = Math.max(lagRuhig, Math.hypot(a.joints.nose.x - b.joints.nose.x, a.joints.nose.y - b.joints.nose.y));
+    for (const [p, c] of [['tail2', 'tail3'], ['neckMid', 'occiput'], ['occiput', 'nose']]) laenge = Math.max(laenge, Math.abs(L(a.joints, p, c) - L(b.joints, p, c)));
+    assert.ok(Math.abs(a.welt.ohr) <= 22 + 1e-9, 'Ohr im Rahmen');
+  }
+  assert.ok(maxRute > 8, `Rute schwingt kaum (${maxRute.toFixed(1)} px)`);
+  assert.ok(lagRuhig < .5, `in Ruhe nicht an ihrem Platz (${lagRuhig.toFixed(2)} px)`);
+  assert.ok(laenge < .01, `Knochenlänge ändert sich (${laenge.toFixed(3)} px)`);
+});

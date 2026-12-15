@@ -41,6 +41,7 @@ import { pose as presetPose } from '../poses/presets.js';
 import { ablauf, zurueck } from '../poses/timing.js';
 import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
+import { federSchicht } from './federn.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -173,7 +174,9 @@ function gerollt(bein, r) {
 /** Weighted mix of gait values; `w` = { walk: .3, trot: .7 }. */
 const mische = (w, f) => Object.entries(w).reduce((s, [g, a]) => s + a * f(g), 0);
 
-export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto' } = {}) {
+export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true } = {}) {
+  // tail, neck and head follow with inertia (federn.js); off = the bare movement
+  const feder = federn ? federSchicht() : null;
   const startGang = GAENGE.includes(start) ? start : 'walk';
   // Gait mix: blends from `von` to the one-hot `ziel` while `w` runs 0 → 1.
   let von = { [startGang]: 1 }, nach = { [startGang]: 1 }, w = 1, wDauer = 1;
@@ -568,6 +571,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
   function schritt(dt) {
     dt = clamp(dt, 0, .05);
+    const p = bewegung(dt);
+    return feder ? feder.anwenden(p, dt) : p;
+  }
+
+  function bewegung(dt) {
     if (modus === 'pose') return posenSchritt(dt);
     vorRampe = posenZiel ? Math.min(1, vorRampe + dt / VOR_ZEIT) : 0;
     const p = gangSchritt(dt);

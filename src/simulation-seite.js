@@ -60,7 +60,7 @@ function zeichne() {
     svg = svg.replace(/(<svg[^>]*>)([\s\S]*)<\/svg>$/, (m, kopf, rest) => `${kopf}<g transform="translate(${versatz} 0)">${rest}</g>${spurenSvg(kamera)}</svg>`);
   } else {
     svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
-      + boden(kamera) + spurenSvg(kamera) + `<g transform="translate(${versatz} 0)">` + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick }), farben: LENNY_FARBEN, id: 'sim' }) + '</g></svg>';
+      + boden(kamera) + spurenSvg(kamera) + `<g transform="translate(${versatz} 0)">` + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'sim' }) + '</g></svg>';
   }
   $('#sim-stage').innerHTML = svg;
   $('#sim-status').textContent = status(w);

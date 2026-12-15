@@ -98,7 +98,7 @@ export const lennyBewegung = Object.entries(lennyKeys).map(([n, k]) => `@keyfram
 //   Zwischenwerte drehen den Kopf (Simulation im Rig: schnelle Gangarten schauen nach vorn).
 // halsband: true mit Ring für die Leine (Ring liegt bei Nase + 298/62 mal s, gespiegelt -298).
 // Bewegung: Teile tragen Klassen (l-…), die Keyframes stehen in lennyBewegung und laufen nur in bewegten Bildern.
-export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'freundlich', augen, halsband = false, blick = 0 }) {
+export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'freundlich', augen, halsband = false, blick = 0, ohrSchwung = 0 }) {
   const name = augen === 'zu' ? 'schlafen' : mimiken[mimik] ? mimik : 'freundlich'
   const m = mimiken[name]
   const rund0 = 'stroke-linecap="round" fill="none"'
@@ -117,6 +117,8 @@ export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'fr
   const ohrLage = m.ohr < 0 ? `translate(252 ${-116 + m.ohr * 1.4}) rotate(${-m.ohr * 0.35}) scale(1 .9)` : `translate(240 -116) rotate(${-m.ohr})${m.ohr > 40 ? ' scale(.88 .74)' : ''}`
   const ohr = `<g class="l-ohr l-o-${name}"><g transform="${ohrLage}"><path d="${wolke([[-26, -6], [10, -14], [38, 20], [46, 80], [36, 150], [6, 176], [-30, 160], [-46, 100], [-44, 40]], 22)}" fill="${f.fellOhr}"/>`
     + `<path d="${rund([[-8, 30], [20, 40], [24, 110], [0, 150], [-22, 120], [-26, 60]])}" fill="${f.fellOhrDunkel}" fill-opacity=".55"/></g></g>`
+  // ohrSchwung: Nachschwingen aus der Bewegung (Grad, + = nach hinten), z. B. aus der Simulation
+  const ohrS = ohrSchwung ? `<g transform="rotate(${+(-ohrSchwung).toFixed(1)} 240 -116)">${ohr}</g>` : ohr
   const auge = ([cx, cy], g, breit = 1) => {
     const rx = 15 * g * breit
     const ry = 17 * g
@@ -155,6 +157,6 @@ export function lennyKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'fr
     + `<g class="l-brauen l-b-${name}">${b < 1 ? (b ? `<g opacity="${zahl(1 - b)}">${braue(augeFern, 0.75, false)}</g>` : braue(augeFern, 0.75, false)) : ''}${braue(augeNah, 1, true)}</g>`
     + maul
     + `<g class="l-nase l-n-${name}"><ellipse cx="2" cy="-6" rx="27" ry="22" fill="${f.nase}"/><ellipse cx="-6" cy="-14" rx="9" ry="5" fill="#FFFFFF" fill-opacity=".45"/></g>`
-    + ohr
+    + ohrS
     + '</g></g>'
 }
