@@ -153,3 +153,17 @@ test('S3: while braking for a sit the hip already sinks', () => {
   lauf([[0, 'walk'], [3, 'sitz']], 4.8, (p, t) => { if (t > 3 && p.welt.tempo > 0) tief = Math.max(tief, p.joints.hip.y - JOINTS.hip[1]); });
   assert.ok(tief > 3, `Hüfte nur ${tief.toFixed(1)} px tiefer`);
 });
+
+test('S3: from sit or down straight into a gait, without a stop in the stand', () => {
+  for (const [pose, gang] of [['sitz', 'run'], ['platz', 'trot']]) {
+    let letztePose = 0, anlauf = null, bewegt = false;
+    lauf([[0, pose], [5, gang]], 9, (p, t) => {
+      if (t < 5) return;
+      if (p.welt.haltung !== undefined) letztePose = t; // still in the pose part
+      if (p.welt.tempo > 0 && anlauf === null) { anlauf = t; bewegt = true; }
+    });
+    const stillstand = Math.round((anlauf - letztePose) * 60) - 1;
+    assert.ok(bewegt, `${pose} → ${gang}: läuft nicht an`);
+    assert.equal(stillstand, 0, `${pose} → ${gang}: ${stillstand} Bilder Stillstand`);
+  }
+});

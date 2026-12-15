@@ -40,7 +40,7 @@ import { posedTrunk } from './assemble.js';
 import { pose as presetPose } from '../poses/presets.js';
 import { ablauf, zurueck } from '../poses/timing.js';
 import { BODEN_Y } from '../poses/generator.js';
-import { verbinde, BEIN } from './posenfolge.js';
+import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -83,6 +83,8 @@ export const POSEN = Object.freeze(['sitz', 'platz', 'pfote']);
 /** Hip drop (px) while braking towards a floor pose, and how fast it comes. */
 export const VORSITZ = 9;
 const VOR_ZEIT = .4;
+/** Share of the getting-up after which a waiting gait takes over (paws home). */
+export const AUFSPRUNG = .74;
 /** Seconds per pose transition (either direction). */
 export const POSEN_DAUER = Object.freeze({ 'stand>sitz': 1.3, 'stand>platz': 2.1, 'stand>pfote': 2.0, 'sitz>platz': 1.8, 'sitz>pfote': 1.0 });
 /** Direct moves between floor poses (pose → pose, posenfolge.js). */
@@ -299,7 +301,15 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     // A floor pose is waiting (sit, down …): while braking the hip already
     // sinks a little (Patrick 15.12.2026: "noch während der Bewegung ein bisschen Sitz").
     const vor = VORSITZ * Math.min(vorRampe, 1 - k);
-    const body = { hipY: bob + pitch + vor, shoulderY: bob - pitch, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 };
+    let restH = 0, restS = 0;
+    const rest = aufstehRest;
+    if (rest) {
+      rest.t = Math.min(1, rest.t + dt / rest.dauer);
+      const f = 1 - smooth(rest.t);
+      restH = rest.huefte * f; restS = rest.schulter * f;
+      if (rest.t >= 1) aufstehRest = null;
+    }
+    const body = { hipY: bob + pitch + vor + restH, shoulderY: bob - pitch + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 || restH !== 0 || restS !== 0 };
     const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
     const head = { enabled: k > 0, cervical: -.65 * slope + amt * .032 * Math.sin(zyklus + .8), cranium: -.6 * slope + amt * .017 * Math.sin(zyklus + 1.45) };
     const trunk = trunkPose(body, head, null);
@@ -313,6 +323,12 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     ['tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5'].forEach((n, i) => { if (rute[i]) trunk.angles[n] = (trunk.angles[n] || 0) + rute[i]; });
 
     const joints = posedTrunk(trunk, FAR_BIND);
+    // Rest of the getting-up: neck, head and tail still come from the pose
+    // and fade into the gait's own carriage.
+    if (rest) {
+      const P = uebergang(rest.von, 'stand', lerp(rest.t0, 1, rest.t)).p.joints;
+      mischeZweige(joints, P, ['withers', 'tailRoot', 'pelvis'], 1 - smooth(rest.t), ['scapula', 'farScapula', 'hip', 'farHip', 'tailRoot', 'ilium']);
+    }
     const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
     const correctives = gangAbschluss(joints);
     const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
@@ -333,6 +349,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let plan = [];               // queued legs of the route
   let nachPose = null;         // gait command once the route is back at the stand
   let startT = 0, letzteHuefte = JOINTS.hip[1];
+  let aufstehRest = null;      // rest of the rising while the gait already starts
   const fertig = {};
   const ganz = name => fertig[name] ??= presetPose(name, 1);
   const dauer = (v, n) => POSEN_DAUER[`${v}>${n}`] ?? POSEN_DAUER[`${n}>${v}`] ?? 1.5;
@@ -383,10 +400,24 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     if (lauf) {
       lauf.t = Math.min(1, lauf.t + dt / lauf.dauer);
       const u = uebergang(lauf.von, lauf.nach, lauf.t);
+      // Getting up into a gait (Patrick 15.12.2026: no stop in between): once
+      // the paws are home the gait takes over, the rest of the rising runs on
+      // as a hip and shoulder offset that fades while Lenny starts to move.
+      if (lauf.nach === 'stand' && nachPose && GAENGE.includes(nachPose) && !plan.length && lauf.t >= AUFSPRUNG) {
+        const J = u.p.joints;
+        aufstehRest = { huefte: J.hip.y - JOINTS.hip[1], schulter: J.scapula.y - JOINTS.scapula[1], t: 0, dauer: Math.max(.35, (1 - lauf.t) * lauf.dauer * 1.4), von: lauf.von, t0: lauf.t };
+        posenWelt = u.ende; haltung = 'stand'; lauf = null;
+        return zumGang(dt);
+      }
       if (lauf.t >= 1) { posenWelt = u.ende; haltung = lauf.nach; lauf = null; }
       return posenPose(u.p, u.rahmen, false);
     }
-    if (haltung === 'stand') {
+    if (haltung === 'stand') return zumGang(dt);
+    return posenPose(ganz(haltung), posenWelt, true);
+  }
+
+  function zumGang(dt) {
+    {
       // back on four paws: the gait simulation takes over where the dog stands
       modus = 'gang';
       weltX = posenWelt;
@@ -394,9 +425,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       gangBefohlen = 'stand';
       if (nachPose && nachPose !== 'stand') gangBefehl(nachPose);
       nachPose = null;
-      return gangSchritt(0);
+      return gangSchritt(aufstehRest ? dt : 0);
     }
-    return posenPose(ganz(haltung), posenWelt, true);
   }
 
   function befehl(ziel) {

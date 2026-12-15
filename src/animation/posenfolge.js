@@ -40,6 +40,28 @@ export const BEIN = Object.freeze({
 });
 const IN_BEIN = new Set(Object.values(BEIN).flatMap(b => b.kette.slice(1)));
 
+/** Blends whole branches of the bone tree (below `wurzeln`, except the
+ * names in `ohne`) from `J` towards `P` by `s` (angles and lengths; frames
+ * may differ). Changes `J` in place. */
+export function mischeZweige(J, P, wurzeln, s, ohne = []) {
+  const weg = new Set(ohne);
+  const besuch = n => {
+    for (const c of KINDER[n] || []) {
+      if (weg.has(c)) continue;
+      const a = J[c], pa = J[n];
+      const wa = Math.atan2(a.y - pa.y, a.x - pa.x), la = Math.hypot(a.x - pa.x, a.y - pa.y);
+      const q = P[c], pq = P[n];
+      const wb = Math.atan2(q.y - pq.y, q.x - pq.x), lb = Math.hypot(q.x - pq.x, q.y - pq.y);
+      // children keep their own offset: move the whole sub-branch with c
+      const neu = { x: pa.x + Math.cos(lerpWinkel(wa, wb, s)) * lerp(la, lb, s), y: pa.y + Math.sin(lerpWinkel(wa, wb, s)) * lerp(la, lb, s) };
+      J[c] = neu;
+      besuch(c);
+    }
+  };
+  for (const r of wurzeln) besuch(r);
+  return J;
+}
+
 /** World shift of B against A so that the anchor paws coincide. */
 export function versatz(A, B, anker) {
   const n = anker === 'hinten' ? ['hindPaw', 'farHindPaw'] : ['frontPaw', 'farFrontPaw'];
