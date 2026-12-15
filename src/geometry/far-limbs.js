@@ -49,16 +49,18 @@ export function hindOutline(hip,stifle,hock,paw,toeJoint,HIND_HEEL) {
   // Full-size hind leg: near-side paw about 56px wide in neutral stance.
   const a=normal(hip,stifle,30),b=normal(stifle,hock,17),c=normal(hock,paw,11);
   const k=blend(a,b,20);
+  // the hock bends strongly in the swing: its outline points use the bisector too
+  const h=blend(b,c,11);
   const toe=sole(paw,toeJoint,HIND.toeAngle,33,13);
   const heel=sole(paw,hock,HIND_HEEL,-24,13);
   return [
     ['M',...off(hip,a,-1)],
     ['C',...off(add(hip,stifle,.55),a,-1),...off(stifle,k,-1),...off(stifle,k,-1)],
-    ['C',...off(add(stifle,hock,.5),b,-1),...off(hock,c,-1),...off(hock,c,-1)],
+    ['C',...off(add(stifle,hock,.5),b,-1),...off(hock,h,-1),...off(hock,h,-1)],
     ['C',...off(add(hock,paw,.55),c,-1),...off(paw,c,-1),toe.x,toe.y],
     ['L',heel.x,heel.y],
     ['C',...xy(sole(paw,hock,HIND_HEEL,-26,9)),...off(paw,c,1),...off(paw,c,1)],
-    ['C',...off(hock,c,1),...off(add(stifle,hock,.5),b,1),...off(stifle,k,1)],
+    ['C',...off(hock,h,1),...off(add(stifle,hock,.5),b,1),...off(stifle,k,1)],
     ['C',...off(stifle,k,1),...off(add(hip,stifle,.55),a,1),...off(hip,a,1)],
     ['Z'],
   ];
