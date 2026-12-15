@@ -42,6 +42,7 @@ import { ablauf, zurueck } from '../poses/timing.js';
 import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 import { federSchicht } from './federn.js';
+import { glaetter } from './glaetten.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -174,7 +175,9 @@ function gerollt(bein, r) {
 /** Weighted mix of gait values; `w` = { walk: .3, trot: .7 }. */
 const mische = (w, f) => Object.entries(w).reduce((s, [g, a]) => s + a * f(g), 0);
 
-export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true } = {}) {
+export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true, glaetten = true } = {}) {
+  // hand-overs carry position and speed on (glaetten.js); off = the raw movement
+  const glatt = glaetten ? glaetter() : null;
   // tail, neck and head follow with inertia (federn.js); off = the bare movement
   const feder = federn ? federSchicht() : null;
   const startGang = GAENGE.includes(start) ? start : 'walk';
@@ -333,12 +336,15 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         L.ziel = weltX + z.weg + lerp(zentrum(b, 'stand', FAR_BIND), mische(z.m, x => zentrum(b, x, FAR_BIND)), z.k) + z.reach;
         const s = u * u * (3 - 2 * u);
         const start = L.los;
-        x = lerp(start.x, L.ziel, s);
+        // a paw that is already moving when its swing starts (out of the
+        // leap) keeps its speed at first instead of stopping (Hermite term)
+        const h10 = u - 2 * u * u + u * u * u, T = start.T ??= (1 - start.p) / (L.rate || 1 / g.period);
+        x = lerp(start.x, L.ziel, s) + (start.vx || 0) * T * h10;
         // Short steps (starting, stopping, squaring up) lift and fold less.
         const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => GAITS[x].stride)), HUB_MIN, 1);
         // hind paws: higher and picked up early (as pawPath in gaits.js)
         const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = VORN(b) ? u : u + HIND_FRUEH * u * (1 - u);
-        y = start.dy * (1 - smooth(u)) - hub * f * Math.sin(Math.PI * wu) ** 2;
+        y = start.dy * (1 - smooth(u)) + (start.vy || 0) * T * h10 - (start.hub ?? 1) * hub * f * Math.sin(Math.PI * wu) ** 2;
         const ra = L.los.gerollt ? 1 : 0;
         path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
       }
@@ -388,14 +394,31 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
     const correctives = gangAbschluss(joints);
     // Whatever still differs from the rising pose at the hand-over (trunk
-    // tilt, leg angles) fades out quickly instead of jumping.
+    // tilt, leg angles) fades out instead of jumping, and the joints keep the
+    // speed they had in the pose: the gap in position and in speed fades as a
+    // Hermite curve (Patrick 15.12.2026: no sudden acceleration anywhere).
     if (rest) {
       if (!rest.korr) {
-        rest.korr = {};
-        for (const [n, q] of Object.entries(rest.naechste)) if (joints[n]) rest.korr[n] = { x: q.x - weltX - joints[n].x, y: q.y - joints[n].y };
+        rest.korr = {}; rest.g1 = {};
+        for (const [n, q] of Object.entries(rest.naechste)) if (joints[n]) {
+          rest.korr[n] = { x: q.x - weltX - joints[n].x, y: q.y - joints[n].y };
+          rest.g1[n] = { x: joints[n].x + weltX, y: joints[n].y };
+        }
+      } else if (!rest.korrV && dt > 0) {
+        // second frame: the gait's own speed is known now
+        rest.korrV = {};
+        // (paws carry their own speed in their swing path)
+        for (const [n, g] of Object.entries(rest.g1)) if (joints[n] && !/Paw|Toe/.test(n)) {
+          const vp = rest.naechsteV[n] || { x: 0, y: 0 };
+          rest.korrV[n] = { x: vp.x - (joints[n].x + weltX - g.x) / dt, y: vp.y - (joints[n].y - g.y) / dt };
+        }
       }
-      const f = 1 - smooth(Math.min(1, (rest.zeit - dt) / KORR_ZEIT));
-      for (const [n, d] of Object.entries(rest.korr)) { joints[n].x += d.x * f; joints[n].y += d.y * f; }
+      const T = KORR_ZEIT, s = Math.min(1, (rest.zeit - dt) / T);
+      const h00 = 2 * s ** 3 - 3 * s * s + 1, h10 = (s ** 3 - 2 * s * s + s) * T;
+      for (const [n, d] of Object.entries(rest.korr)) {
+        const v = rest.korrV?.[n] || { x: 0, y: 0 };
+        joints[n].x += d.x * h00 + v.x * h10; joints[n].y += d.y * h00 + v.y * h10;
+      }
     }
     const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
     return {
@@ -498,7 +521,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     // the rising pose of this frame in world x: the gait's first frame shows it
     const dx = A.withers.x + u.rahmen - (u.ende + JOINTS.withers[0]);
     const naechste = Object.fromEntries(Object.entries(A).map(([n, q]) => [n, { x: q.x + u.rahmen, y: q.y }]));
-    return { naechste, huefte, schulter, vH: vHk, vS: vSk, vX, dx, t: 0, dauer: D, von: l.von, t0: l.t, posenDauer: l.dauer, gang: l.gang };
+    const naechsteV = Object.fromEntries(Object.entries(A).filter(([n]) => B[n]).map(([n, q]) => [n, { x: (B[n].x - q.x) / zeitH, y: (B[n].y - q.y) / zeitH }]));
+    return { naechste, naechsteV, huefte, schulter, vH: vHk, vS: vSk, vX, dx, t: 0, dauer: D, von: l.von, t0: l.t, posenDauer: l.dauer, gang: l.gang };
   }
 
   function posenSchritt(dt) {
@@ -516,7 +540,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         aufstehRest = aufstehen(lauf, u);
         const sprung = lauf.gang === 'sprung';
         // paws in the world at the hand-over (the leap leaves them anywhere)
-        const pfoten = sprung ? Object.fromEntries(Object.entries(BEIN).map(([b, d]) => [b, { x: u.p.joints[d.pfote].x + u.rahmen, y: u.p.joints[d.pfote].y }])) : null;
+        // paws in the world at the hand-over, with their speed (px/s): the leap leaves them anywhere
+        const u2 = sprung ? uebergang(lauf.von, 'stand', Math.min(1, lauf.t + .01), lauf.gang).p.joints : null, hz = .01 * lauf.dauer;
+        const pfoten = sprung ? Object.fromEntries(Object.entries(BEIN).map(([b, d]) => [b, { x: u.p.joints[d.pfote].x + u.rahmen, y: u.p.joints[d.pfote].y, vx: (u2[d.pfote].x - u.p.joints[d.pfote].x) / hz, vy: (u2[d.pfote].y - u.p.joints[d.pfote].y) / hz }])) : null;
         posenWelt = u.ende; haltung = 'stand';
         // the body keeps the forward speed it had while rising
         const kStart = clamp(aufstehRest.vX / tempoVon(nachPose), KSTART_MIN, sprung ? .95 : .6);
@@ -545,8 +571,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         const g = GAITS[nachPose];
         for (const b of BEINE) {
           const L = beine[b], q = pfoten[b];
-          if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false }, zuHause: false });
-          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - ROLL - (b === 'hindFar' ? .06 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: false });
+          if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
+          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - ROLL * .4 - (b === 'hindFar' ? .04 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: false });
         }
         phase = frac(SPRUNG_SCHWUNG - offset.frontNear);
       }
@@ -571,7 +597,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
   function schritt(dt) {
     dt = clamp(dt, 0, .05);
-    const p = bewegung(dt);
+    let p = bewegung(dt);
+    if (glatt) p = glatt.anwenden(p, dt);
     return feder ? feder.anwenden(p, dt) : p;
   }
 

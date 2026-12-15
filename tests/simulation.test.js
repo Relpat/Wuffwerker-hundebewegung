@@ -232,3 +232,48 @@ test('springs: tail, neck and head follow with inertia, bones keep their length,
   assert.ok(lagRuhig < .5, `in Ruhe nicht an ihrem Platz (${lagRuhig.toFixed(2)} px)`);
   assert.ok(laenge < .01, `Knochenlänge ändert sich (${laenge.toFixed(3)} px)`);
 });
+
+test('leap → run: the forepaws keep their speed into the swing (no sudden stop)', () => {
+  // Patrick 15.12.2026: "abrupte Bewegung bei den Vorderbeinen … nichts Flüssiges"
+  for (const pose of ['sitz', 'platz']) {
+    let vorher = null, vorV = null, ruck = 0, uebergabe = null;
+    lauf([[0, pose], [5, 'run']], 6.5, (p, t) => {
+      if (t < 5) return;
+      if (uebergabe === null && p.welt.haltung === undefined) uebergabe = t;
+      // the hand-over and the swing after it (later strides are the run itself)
+      if (uebergabe !== null && t > uebergabe + .3) return;
+      const q = { x: p.joints.frontPaw.x + p.welt.x, y: p.joints.frontPaw.y };
+      if (vorher) {
+        const v = { x: q.x - vorher.x, y: q.y - vorher.y };
+        if (vorV && Math.hypot(v.x, v.y) > .5) ruck = Math.max(ruck, Math.hypot(v.x - vorV.x, v.y - vorV.y));
+        vorV = v;
+      }
+      vorher = q;
+    });
+    assert.ok(ruck < 3.5, `${pose}: Vorderpfote ändert ihr Tempo um ${ruck.toFixed(1)} px/Bild`);
+  }
+});
+
+test('every command after every other: trunk, neck, head and tail never jerk', () => {
+  // Patrick 15.12.2026: "jede Bewegung muss von irgendwo aus starten und losgehen"
+  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
+  const bein = /Paw|Toe|Stifle|Hock|Elbow|Carpus|Shoulder|stifle|hock|elbow|carpus|shoulder|scapulaGleit/;
+  let schlimmst = { a: 0 };
+  for (const a of C) for (const b of C) {
+    if (a === b) continue;
+    const S = simulation(), dt = 1 / 60;
+    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    S.befehl(b);
+    let P1 = null, P2 = null;
+    for (let i = 0; i < 240; i++) {
+      const p = S.schritt(dt), P = {};
+      for (const [n, j] of Object.entries(p.joints)) if (j && Number.isFinite(j.x) && !bein.test(n)) P[n] = { x: j.x + p.welt.x, y: j.y };
+      if (P2) for (const n in P) {
+        const acc = Math.hypot(P[n].x - 2 * P1[n].x + P2[n].x, P[n].y - 2 * P1[n].y + P2[n].y);
+        if (acc > schlimmst.a) schlimmst = { a: acc, n, wechsel: `${a} → ${b}`, t: i / 60 };
+      }
+      P2 = P1; P1 = P;
+    }
+  }
+  assert.ok(schlimmst.a < 8, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
+});
