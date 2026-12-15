@@ -42,9 +42,9 @@ export const GELENKE = Object.freeze({
   schulter:      { label: 'Schulter', kind: 'front', a: 'scapula', j: 'shoulder', b: 'elbow', side: -1, min: 55, max: 165 },
   ellbogen:      { label: 'Ellbogen', kind: 'front', a: 'shoulder', j: 'elbow', b: 'carpus', side: 1, min: 38, max: 168 },
   handwurzel:    { label: 'Handwurzel', kind: 'front', a: 'elbow', j: 'carpus', b: 'frontPaw', side: -1, min: 32, max: 200 },
-  huefte:        { label: 'Hüfte', kind: 'hind', axis: ['ischium', 'ilium'], j: 'hip', b: 'stifle', side: 1, min: 50, max: 165 },
+  huefte:        { label: 'Hüfte', kind: 'hind', axis: ['ischium', 'ilium'], j: 'hip', b: 'stifle', side: 1, min: 50, max: 180 },
   knie:          { label: 'Knie', kind: 'hind', a: 'hip', j: 'stifle', b: 'hock', side: -1, min: 42, max: 165 },
-  sprunggelenk:  { label: 'Sprunggelenk', kind: 'hind', a: 'stifle', j: 'hock', b: 'hindPaw', side: 1, min: 39, max: 168 },
+  sprunggelenk:  { label: 'Sprunggelenk', kind: 'hind', a: 'stifle', j: 'hock', b: 'hindPaw', side: 1, min: 39, max: 175 },
 });
 
 /** Scapula tilt against the trunk (thorax → withers), degrees relative to

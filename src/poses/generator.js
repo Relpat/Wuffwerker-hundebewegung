@@ -27,6 +27,8 @@
  *                                    pantograph does not describe (forearm on
  *                                    the floor in the down and the play bow).
  *          beugen / zehen / heben    carpal flex, toe flex (deg), swing lift (px)
+ *   order  folge { hinten: [a, z], vorn: [a, z] }  share of the transition in
+ *                         which rear and front move (rear first when lying down)
  *
  * `amount` 0…1 blends every number from the neutral stand to the spec, so a
  * preset doubles as a transition (lying down, sitting up …).
@@ -126,27 +128,40 @@ function solveLeg(kind, root, spec = {}, bindPaw, s) {
 }
 
 /** Builds the rig pose for a spec at `amount` (0 = stand, 1 = full pose). */
-/** `gelenkgrenzen: true` keeps every leg joint inside its anatomical limits
- * (gelenke.js); the paw then stops short of an impossible target. Without
- * it the pose is unchanged and `gelenke` only lists the violations. */
-export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND, gelenkgrenzen = false } = {}) {
+/** Every leg joint stays inside its anatomical limits (gelenke.js); the paw
+ * then stops short of an impossible target. `gelenkgrenzen: false` switches
+ * this off (studies, tests); `gelenke` then lists the violations. */
+export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND, gelenkgrenzen = true } = {}) {
   // A number blends every part together (smoothed); an object
   // { rumpf, kopf, rute } gives each part its own, already eased amount
   // (timing.js), so parts can move one after the other and overshoot.
   const getrennt = typeof amount === 'object';
   const s = getrennt ? amount.rumpf ?? 1 : smooth(amount);
-  const sK = getrennt ? amount.kopf ?? s : s, sT = getrennt ? amount.rute ?? s : s;
+  let sK = getrennt ? amount.kopf ?? s : s;
+  const sT = getrennt ? amount.rute ?? s : s;
   if (getrennt) amount = clamp(s, 0, 1);
+  // Order of the movement (Patrick 15.12.2026: lying down = rear first, the
+  // front follows shortly after; throwing everything down at once looks like
+  // a fall). `folge: { hinten: [start, end], vorn: [start, end] }` gives the
+  // share of the transition in which rear and front move; going back
+  // (amount 1 → 0) runs the order in reverse, so the dog gets up front first.
+  const roh = getrennt ? clamp(s, 0, 1) : clamp(amount, 0, 1);
+  const roh2 = ([a, z]) => clamp((roh - a) / (z - a), 0, 1);
+  const teil = r => smooth(roh2(r));
+  const sH = spec.folge?.hinten ? teil(spec.folge.hinten) : s;
+  const sV = spec.folge?.vorn ? teil(spec.folge.vorn) : s;
+  // the head goes down with the front
+  if (spec.folge?.vorn && !getrennt) sK = sV;
   const t = spec.rumpf || {}, k = spec.kopf || {}, legs = spec.beine || {};
   const angles = {};
   const add = (j, v) => { if (v) angles[j] = (angles[j] || 0) + v; };
-  add('lumbar', (t.lende || 0) * DEG * s);
+  add('lumbar', (t.lende || 0) * DEG * sH);
   add('spine', (t.ruecken || 0) * DEG * s);
-  add('pelvis', (t.becken || 0) * DEG * s);
+  add('pelvis', (t.becken || 0) * DEG * sH);
   const tail = tailFor(spec.rute), tail0 = tailFor(null);
   TAIL_JOINTS.forEach((j, i) => add(j, lerp(tail0[i], tail[i], sT)));
-  const scap = { x: JOINTS.scapula[0] + (t.vor || 0) * s, y: JOINTS.scapula[1] - (t.vorn || 0) * s };
-  const hipY = JOINTS.hip[1] - (t.hinten || 0) * s;
+  const scap = { x: JOINTS.scapula[0] + (t.vor || 0) * sV, y: JOINTS.scapula[1] - (t.vorn || 0) * sV };
+  const hipY = JOINTS.hip[1] - (t.hinten || 0) * sH;
   // Solve without the neck first (the neck does not move the pivots), then
   // let the neck keep its carriage against the trunk pitch.
   const root = solveTrunk(angles, scap, hipY);
@@ -156,7 +171,7 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
   const joints = posedTrunk(trunk, FAR_BIND);
   // Shoulder blade slides over the ribs ([dx, dy] px, e.g. down when lying
   // with the forelegs stretched); the legs hang from the moved pivot.
-  const gleit = { x: (t.schulterblatt?.[0] || 0) * s, y: (t.schulterblatt?.[1] || 0) * s };
+  const gleit = { x: (t.schulterblatt?.[0] || 0) * sV, y: (t.schulterblatt?.[1] || 0) * sV };
   joints.scapulaGleit = gleit;
   for (const n of ['scapula', 'farScapula']) joints[n] = { x: joints[n].x + gleit.x, y: joints[n].y + gleit.y };
   let error = 0;
@@ -166,13 +181,13 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
     for (const kind of ['front', 'hind']) {
       const key = (kind === 'front' ? 'vorn' : 'hinten') + (side ? 'Fern' : '');
       const legSpec = legs[key] ?? legs[kind === 'front' ? 'vorn' : 'hinten'];
-      const solved = solveLeg(kind, joints[n(LIMBS[kind][0])], legSpec, bind[kind], s);
+      const solved = solveLeg(kind, joints[n(LIMBS[kind][0])], legSpec, bind[kind], kind === 'front' ? sV : sH);
       for (const j of LIMBS[kind]) joints[n(j)] = solved[j];
       error = Math.max(error, solved.error);
     }
   }
   const begrenzt = gelenkgrenzen ? begrenzeGelenke(joints) : [];
-  const correctives = typeof spec.korrekturen === 'function' ? spec.korrekturen(joints, amount) : [];
+  const correctives = typeof spec.korrekturen === 'function' ? spec.korrekturen(joints, amount, { hinten: spec.folge?.hinten ? roh2(spec.folge.hinten) : amount, vorn: spec.folge?.vorn ? roh2(spec.folge.vorn) : amount }) : [];
   return {
     mode: 'pose', preset: spec.name, time: 0, joints, trunk, body: { enabled: true }, head: { enabled: true },
     tail: { enabled: false }, correctives, floor: ARTBOARD.groundY, targetError: error, farBind: FAR_BIND,

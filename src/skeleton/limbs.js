@@ -132,6 +132,25 @@ export function solveFront(root, paw, { carpalFlex = 0, toeFlex = 0, lift = 0 } 
     error: len(sub(s.j3, carpusTarget)) };
 }
 
+/** Forelimb with the paw pad (MCP point) placed directly, for gaits: the
+ * metacarpus points from the carpus to the pad at the forearm's own carpal
+ * angle plus `carpalFlex` (radians, folding backwards), the toes point along
+ * `toeDir` (absolute, radians) or, without it, along the metacarpus plus
+ * `toeFlex`. No hidden lift logic: the caller moves the pad. */
+export function solveFrontPad(root, pad, { carpalFlex = 0, toeFlex = 0, toeDir = null } = {}) {
+  let ma = FRONT.metaAngle, s, carpusTarget;
+  for (let it = 0; it < 10; it++) {
+    carpusTarget = sub(pad, scale(dir(ma + carpalFlex), FRONT.meta));
+    s = solvePantograph(FRONT, root, carpusTarget);
+    ma = angle(sub(s.j3, s.j2)) + FRONT.carpusOffset;
+  }
+  const frontPaw = add(s.j3, scale(dir(ma + carpalFlex), FRONT.meta));
+  const td = toeDir ?? FRONT.toeAngle + carpalFlex + toeFlex;
+  const frontToe = add(frontPaw, scale(dir(td), FRONT.toe));
+  return { scapula: root, shoulder: s.j1, elbow: s.j2, carpus: s.j3, frontPaw, frontToe,
+    error: len(sub(s.j3, carpusTarget)) };
+}
+
 /** Hindlimb: target is the paw (MTP) point; the metatarsus is part of the pantograph. */
 export function solveHind(root, pawTarget, { toeFlex = 0 } = {}) {
   const paw = { x: pawTarget.x, y: pawTarget.y - toeDrop(HIND, toeFlex) };

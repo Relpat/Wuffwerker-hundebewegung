@@ -58,29 +58,42 @@ export const PRESETS = Object.freeze({
   },
   platz: {
     label: 'Platz', gruppe: 'Grundposen', text: 'Sphinx-Platz: Brust und Ellbogen am Boden, Hinterbeine untergeschlagen.',
-    rumpf: { vorn: -141, hinten: -170, vor: -10, lende: -6, schulterblatt: [-6, 16] },
+    // Joint limits (gelenke.js, 15.12.2026): upper arm steeper so the elbow
+    // closes to 42° (was 26°), loin and pelvis round so the hip stays ≥ 50°,
+    // hind paws further forward so the knee stays ≥ 42°.
+    // lie down rear first, the front follows shortly after (Patrick 15.12.2026)
+    folge: { hinten: [0, .65], vorn: [.3, 1] },
+    rumpf: { vorn: -134, hinten: -150, vor: -10, lende: -12, becken: -15, schulterblatt: [-6, 16] },
     kopf: { hals: -6, kopf: 6 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
-      vorn: { winkel: [62, 156, 2, 8, 12] },
-      hinten: { vorPivot: 74, y: 470 },
+      vorn: { winkel: [62, 140, 2, 8, 12] },
+      hinten: { vorPivot: 80, y: 470 },
     },
-    korrekturen: (j, a) => [...hindFold(a), ...foreFold(a), ...relax(a, [R.belly[0], R.belly[1], R.hind[0], R.hind[0] + 1])],
+    // `teile`: amount of rear and front on their own clock (folge)
+    korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...hindFold(teile.hinten), ...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1], R.hind[0], R.hind[0] + 1]),
+      // rear already down, front still standing: the elbow tucks against the chest (as in the sit)
+      { cmd: R.front[1], from: R.front[1] - 1, to: R.front[1] + 1, t: .3, weight: smooth(teile.hinten / .5) }],
   },
   pfote: {
     label: 'Pfote geben', gruppe: 'Tricks', text: 'Aus dem Sitz hebt Lenny die nahe Vorderpfote nach vorn.', basis: 'sitz',
+    // first sit, then lift the paw (Patrick 15.12.2026: not both at once)
+    folge: { sitz: [0, .6], pfote: [.5, 1] },
     // the shoulder blade tips forward and up: the paw reaches further
     rumpf: { schulterblatt: [18, -16] },
     beine: { vorn: { winkel: [60, 75, -5, 15, 30] } },
   },
   spielverbeugung: {
     label: 'Spielverbeugung', gruppe: 'Körpersprache', text: 'Vorne tief, Po hoch, Rute wedelt: Lass uns spielen!',
-    rumpf: { vorn: -142, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
+    // elbows close to 40° at most (gelenke.js; was 13°): upper arm steeper, chest a little higher
+    // the front goes down first, the rear stays up
+    folge: { vorn: [0, .75], hinten: [.25, 1] },
+    rumpf: { vorn: -132, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
     kopf: { hals: -4, kopf: 8, maul: 8 },
     rute: 'happy',
     beine: {
-      vorn: { winkel: [70, 163, -4, -2, 8] },
-      vornFern: { winkel: [70, 159, 2, 0, 10] },
+      vorn: { winkel: [70, 136, -4, -2, 8] },
+      vornFern: { winkel: [70, 140, 2, 0, 10] },
     },
     korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.throat[1], R.front[0] + 1])],
   },
@@ -119,14 +132,18 @@ export const PRESETS = Object.freeze({
     // Patrick 14.12.2026: nicht „Platz“ als Befehl, sondern entspannt liegen.
     // Shoulder blade slides down and back over the ribs, so the withers do
     // not stand up as a hump (Patrick 14.12.2026).
-    rumpf: { vorn: -150, hinten: -176, schulterblatt: [-10, 32] },
+    // Hind legs stretched back to the joint limits (hip ≤ 180°, hock ≤ 175°,
+    // gelenke.js): the pelvis tips a little, the legs slope to the floor.
+    // no `folge` yet: rear first would swing the stretched hind legs through
+    // the floor; needs two stages (down, then stretch back), see docs/16
+    rumpf: { vorn: -150, hinten: -170, becken: 8, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
       vorn: { winkel: [30, 50, 0, 0, 6] },
-      hinten: { winkel: [158, 175, 180, 186] },
+      hinten: { winkel: [150, 172, 166, 176] },
     },
-    korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.belly[0], R.belly[1], R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(a)],
+    korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1]]), ...relax(teile.vorn, [R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(teile.hinten)],
     darstellung: { mimik: 'schlafen', beinVorKopf: true },
   },
 });
@@ -183,9 +200,11 @@ export function pose(name, amount = 1, overrides = {}) {
   if (typeof amount === 'object') amount = Math.max(0, Math.min(1, amount.rumpf ?? 1));
   // A tail given as angles (degrees) replaces the sit's tail.
   const params = Array.isArray(spec.rute) ? { ...SIT, tailAngles: SIT.tailAngles.map((r, i) => (spec.rute[i] ?? r / DEG) * DEG) } : SIT;
-  const p = sitPose(amount, { params });
+  // `folge`: sit first, then the preset's own move (raw amount, eased inside)
+  const teil = r => r ? Math.max(0, Math.min(1, (amount - r[0]) / (r[1] - r[0]))) : amount;
+  const p = sitPose(teil(spec.folge?.sitz), { params });
   p.mode = 'pose'; p.preset = name; p.render = { ...(spec.darstellung || {}) };
-  return applyOnSit(p, spec, amount);
+  return applyOnSit(p, spec, teil(spec.folge?.pfote));
 }
 
 import { BIND_DIRS } from './generator.js';

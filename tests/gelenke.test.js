@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { GELENKE, gelenkWinkel, winkelAlle, pruefeGelenke, begrenzeGelenke } from '../src/skeleton/gelenke.js';
 import { pose, PRESETS } from '../src/poses/presets.js';
 import { generatePose } from '../src/poses/generator.js';
-import { poseAt } from '../src/animation/gaits.js';
+import { poseAt, GAITS } from '../src/animation/gaits.js';
+import { JOINTS } from '../src/skeleton/stand.js';
+import { PX_PER_CM } from '../src/skeleton/measures.js';
 
 const stand = () => pose('locker', 0).joints;
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a.toFixed(1)} statt ${b}`);
@@ -47,14 +49,48 @@ test('begrenzeGelenke brings every joint back inside, keeps bone lengths', () =>
   }
 });
 
-test('generatePose reports violations and clamps only when asked', () => {
+test('generatePose clamps by default and only reports when switched off', () => {
   const spec = { beine: { vorn: { winkel: [55, 125, -30, -30, -30] } } }; // forearm folded far past the elbow limit
-  const frei = generatePose(spec, 1);
+  const frei = generatePose(spec, 1, { gelenkgrenzen: false });
   assert.ok(frei.gelenke.some(v => v.gelenk === 'ellbogen'));
   assert.deepEqual(frei.begrenzt, []);
-  const fest = generatePose(spec, 1, { gelenkgrenzen: true });
+  const fest = generatePose(spec, 1);
   assert.ok(fest.begrenzt.some(v => v.gelenk === 'ellbogen'));
   assert.deepEqual(fest.gelenke, []);
+});
+
+test('every preset ends inside the limits; transitions need at most small clamps', () => {
+  for (const name of Object.keys(PRESETS)) for (let s = 0; s <= 20; s++) {
+    const p = pose(name, s / 20);
+    assert.deepEqual(p.gelenke, [], `${name} ${s / 20}`);
+    for (const b of p.begrenzt ?? []) assert.ok(Math.abs(b.von - b.auf) < 6, `${name} ${s / 20} ${b.gelenk} geklemmt um ${(b.von - b.auf).toFixed(1)}°`);
+  }
+});
+
+test('order of movements: lying down rear first, give paw only after sitting', () => {
+  const stand = pose('locker', 0).joints;
+  const pl = pose('platz', .3).joints;
+  assert.ok(pl.hip.y - stand.hip.y > 25, 'Platz: hinten schon unten');
+  assert.ok(Math.abs(pl.scapula.y - stand.scapula.y) < 3, 'Platz: vorn noch oben');
+  const pf = pose('pfote', .55).joints, sitz = pose('sitz', 1).joints;
+  assert.ok(Math.abs(pf.hip.y - sitz.hip.y) < 3, 'Pfote: sitzt schon');
+  assert.ok(Math.abs(pf.frontPaw.y - sitz.frontPaw.y) < 1, 'Pfote: Pfote noch am Boden');
+});
+
+test('front paw in the gait: no flick, sticks to the ground in stance', () => {
+  for (const g of ['walk', 'trot', 'run', 'pace']) {
+    const G = GAITS[g], dt = G.period / 400; let prev = null, pv = null;
+    for (let i = 0; i <= 400; i++) {
+      const p = poseAt(g, i * dt), q = p.joints.frontPaw;
+      if (p.support.front) assert.ok(Math.abs(q.y - JOINTS.frontPaw[1]) < .01, `${g} Ballen am Boden`);
+      if (prev) {
+        const v = { x: (q.x - prev.x) / dt, y: (q.y - prev.y) / dt };
+        if (pv) assert.ok(Math.hypot(v.x - pv.x, v.y - pv.y) / dt / PX_PER_CM / 100 < 45, `${g} Beschleunigung`);
+        pv = v;
+      }
+      prev = q;
+    }
+  }
 });
 
 test('gaits stay inside the limits', () => {
