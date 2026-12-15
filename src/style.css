@@ -73,3 +73,11 @@ input { accent-color: #26334a; width: 17px; height: 17px; }
 .sim-knoepfe .gait-buttons button { min-width: 84px; }
 #sim-pause { cursor:pointer; border:1px solid #dfd7cd; padding:7px 12px; border-radius:10px; font:inherit; font-weight:700; background:white; color:#26334a; }
 @media (max-width: 650px) { .sim-knoepfe .gait-buttons { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; } .sim-knoepfe .gait-buttons button { min-width: 0; } }
+
+.sim-fahrt { display: grid; gap: 6px; width: 100%; margin-top: 4px; }
+.sim-fahrt-kopf, .sim-fahrt-fuss { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .92rem; }
+.sim-fahrt-kopf label { font-weight: 700; }
+#sim-fahrt-wert { font-variant-numeric: tabular-nums; font-weight: 700; }
+#sim-fahrt { width: 100%; accent-color: #26334a; }
+#sim-fahrt:disabled { opacity: .45; }
+#sim-fahrt-bereich { color: #6b6257; font-size: .85rem; text-align: right; }

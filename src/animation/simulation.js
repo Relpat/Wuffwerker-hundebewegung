@@ -153,8 +153,50 @@ export const AUFBRUCH_DAUER = Object.freeze({ sitz: 1.1 });
  * foreleg straight carpus 295, hind leg 250). */
 export const REICHWEITE = Object.freeze({ vorn: 292, hinten: 247 });
 
-/** Gait speed in px/s (stride / period). */
+/** Gait speed in px/s (stride / period) of the drawn gait table. */
 export const tempoVon = g => GAITS[g].stride / GAITS[g].period;
+
+/** Speed control (Patrick 15.12.2026): px per metre (45 cm at the withers
+ * = 278 px) and per gait the range in m/s, estimated with the Froude number
+ * (Alexander) for a leg length of about 0.45 m: walk up to Fr ≈ 0.5, trot to
+ * Fr ≈ 2.5–3, gallop up to about 8 m/s (≈ 30 km/h). The rig reaches less
+ * for now (max per gait below): faster, the toes dip into the floor and the
+ * legs miss their targets; a real fast gallop needs flight phases. The lowest speed is
+ * the gait table (`basis`, start speed).
+ * A faster dog takes longer steps AND moves its legs quicker: the sweep of a
+ * paw under the body grows with speed up to what the leg reaches, the duty
+ * factor (share of the stride on the ground) drops; stride = sweep / duty,
+ * period = stride / speed. */
+export const PX_PRO_M = 278 / .45;
+/** Lowest speed = the drawn gait table (all transitions are tuned to it). */
+const tabelle = (g, max, voll, schwungVoll, bodenVoll) => {
+  const T = GAITS[g], v = T.stride / T.period / PX_PRO_M;
+  // `voll`: speed at which sweep and duty factor reach schwungVoll/bodenVoll
+  return { min: v, basis: v, max, voll, schwung: [T.stance * T.stride, schwungVoll], boden: [T.stance, bodenVoll] };
+};
+export const TEMPO = Object.freeze({
+  walk: tabelle('walk', 1.3, 1.5, 210, .58),
+  trot: tabelle('trot', 2.4, 3.6, 220, .36),
+  run: tabelle('run', 3.4, 8, 250, .18),
+  pace: tabelle('pace', 2, 2, 200, .48),
+});
+/** Gait values at a speed (m/s), clamped to the gait's range. */
+export function gangBei(gang, mps) {
+  const T = TEMPO[gang], v = clamp(mps, T.min, T.max), u = (v - T.min) / (T.voll - T.min);
+  const schwung = lerp(T.schwung[0], T.schwung[1], u), stance = lerp(T.boden[0], T.boden[1], u);
+  const stride = schwung / stance;
+  return { stride, stance, period: stride / (v * PX_PRO_M), mps: v };
+}
+/** Gait for a speed in automatic mode (with hysteresis around the current one). */
+export function gangFuer(mps, jetzt) {
+  if (mps < .25) return 'stand';
+  const hoch = { walk: TEMPO.walk.max, trot: TEMPO.trot.max }, runter = { trot: TEMPO.walk.max - .15, run: TEMPO.trot.max - .2 };
+  if (jetzt === 'run') return mps < runter.run ? (mps < runter.trot ? 'walk' : 'trot') : 'run';
+  if (jetzt === 'trot') return mps > hoch.trot ? 'run' : mps < runter.trot ? 'walk' : 'trot';
+  return mps > hoch.trot ? 'run' : mps > hoch.walk ? 'trot' : 'walk';
+}
+/** Highest change of speed per second the gait values follow, m/s². */
+export const TEMPO_BESCHL = 2.5;
 
 /** Stance centre of a leg in the body frame (x), per gait or for the stand. */
 function zentrum(bein, gang, FAR_BIND) {
@@ -186,6 +228,13 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   // tail, neck and head follow with inertia (federn.js); off = the bare movement
   const feder = federn ? federSchicht() : null;
   const startGang = GAENGE.includes(start) ? start : 'walk';
+  // Gait values of this dog: the table, with speed, stride, period and duty
+  // factor from the speed control (they follow a new speed gently).
+  const G = Object.fromEntries(Object.entries(GAITS).map(([g, v]) => [g, { ...v }]));
+  const tempoIst = {}, tempoSoll = {};
+  for (const g of Object.keys(TEMPO)) { tempoIst[g] = tempoSoll[g] = TEMPO[g].basis; Object.assign(G[g], gangBei(g, TEMPO[g].basis)); }
+  const tempoVon = g => G[g].stride / G[g].period;
+  let automatisch = false, autoTempo = 0;
   // Gait mix: blends from `von` to the one-hot `ziel` while `w` runs 0 → 1.
   let von = { [startGang]: 1 }, nach = { [startGang]: 1 }, w = 1, wDauer = 1;
   // Speed share 0 (standing) … 1 (full gait speed), eased in both directions.
@@ -217,7 +266,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   // about to lift; a leg whose gait phase would be in the air starts as just
   // set down instead. The anchor is the leg that keeps most legs on the ground.
   function anlaufPhasen(gang) {
-    const g = GAITS[gang], a = g.stance - ROLL - .02;
+    const g = G[gang], a = g.stance - ROLL - .02;
     let best;
     for (const anker of BEINE) {
       const p = Object.fromEntries(BEINE.map(b => [b, frac(OFFSETS[gang][b] - OFFSETS[gang][anker] + a + 1e-9)]));
@@ -237,14 +286,14 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     if (ziel === 'stand') {
       // Slow down in the gait mix of the moment, faster gaits fall back towards walk.
       von = mix(); nach = { walk: 1 }; w = 0;
-      wDauer = Math.max(...Object.keys(von).map(g => GAITS[g].period)) * WECHSEL_PERIODEN;
+      wDauer = Math.max(...Object.keys(von).map(g => G[g].period)) * WECHSEL_PERIODEN;
       kVon = kNow; kZiel = 0; kT = 0; kDauer = HALT_ZEIT * Math.max(.3, kNow);
     } else {
       if (steht()) { von = { [ziel]: 1 }; anlaufPhasen(ziel); }
-      else if (BEINE.every(b => beine[b].zuHause || beine[b].p < GAITS[ziel].stance - ROLL)) { von = mix(); anlaufPhasen(ziel); }
+      else if (BEINE.every(b => beine[b].zuHause || beine[b].p < G[ziel].stance - ROLL)) { von = mix(); anlaufPhasen(ziel); }
       else von = mix();
       nach = { [ziel]: 1 }; w = 0;
-      wDauer = Math.max(...[...Object.keys(von), ziel].map(g => GAITS[g].period)) * WECHSEL_PERIODEN;
+      wDauer = Math.max(...[...Object.keys(von), ziel].map(g => G[g].period)) * WECHSEL_PERIODEN;
       kVon = kNow; kZiel = 1; kT = 0; kDauer = ANLAUF_ZEIT * Math.max(.3, 1 - kNow);
       for (const b of BEINE) { beine[b].zuHause = false; beine[b].ohneRoll = false; }
     }
@@ -258,8 +307,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     kT = Math.min(1, kT + dt / kDauer);
     const m = mix(), k = kJetzt();
     const g = {
-      period: mische(m, x => GAITS[x].period),
-      stance: mische(m, x => GAITS[x].stance),
+      period: mische(m, x => G[x].period),
+      stance: mische(m, x => G[x].stance),
       lift: mische(m, x => GAITS[x].lift),
       carpalFlex: mische(m, x => GAITS[x].carpalFlex),
       tempo: k * mische(m, tempoVon),
@@ -277,7 +326,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         weg += (i === 0 || i === N ? .5 : 1) * v * h;
         if (i === N) { kz = kk; mz = mm; }
       }
-      const tz = kz * mische(mz, tempoVon), pz = mische(mz, x => GAITS[x].period), sz = mische(mz, x => GAITS[x].stance);
+      const tz = kz * mische(mz, tempoVon), pz = mische(mz, x => G[x].period), sz = mische(mz, x => G[x].stance);
       return { weg, k: kz, m: mz, reach: sz * tz * pz / 2 };
     };
     const ruht = steht();
@@ -346,7 +395,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         const h10 = u - 2 * u * u + u * u * u, T = start.T ??= (1 - start.p) / (L.rate || 1 / g.period);
         x = lerp(start.x, L.ziel, s) + (start.vx || 0) * T * h10;
         // Short steps (starting, stopping, squaring up) lift and fold less.
-        const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => GAITS[x].stride)), HUB_MIN, 1);
+        const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => G[x].stride)), HUB_MIN, 1);
         // hind paws: higher and picked up early (as pawPath in gaits.js)
         const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = VORN(b) ? u : u + HIND_FRUEH * u * (1 - u);
         y = start.dy * (1 - smooth(u)) + (start.vy || 0) * T * h10 - (start.hub ?? 1) * hub * f * Math.sin(Math.PI * wu) ** 2;
@@ -588,7 +637,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       if (pfoten) {
         // out of the leap: forepaws in the air swing on to land ahead, hind
         // paws on the floor roll off next; the clock follows the near forepaw
-        const g = GAITS[nachPose];
+        const g = G[nachPose];
         for (const b of BEINE) {
           const L = beine[b], q = pfoten[b];
           if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
@@ -615,12 +664,60 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     nachPose = POSEN.includes(ziel) ? null : ziel;
   }
 
+  /** Speed (m/s) of a gait: the gait's values follow at TEMPO_BESCHL. */
+  function setzeTempo(gang, mps) {
+    if (!TEMPO[gang]) return;
+    tempoSoll[gang] = clamp(mps, TEMPO[gang].min, TEMPO[gang].max);
+  }
+  function folgeTempo(dt) {
+    for (const g of Object.keys(TEMPO)) {
+      if (tempoIst[g] === tempoSoll[g]) continue;
+      const d = tempoSoll[g] - tempoIst[g], max = TEMPO_BESCHL * dt;
+      tempoIst[g] += clamp(d, -max, max);
+      Object.assign(G[g], gangBei(g, tempoIst[g]));
+    }
+  }
+  /** Automatic mode: one speed, the gait follows it (walk → trot → run). */
+  function auto(mps) {
+    autoTempo = mps;
+    if (!automatisch) return;
+    const jetzt = GAENGE.includes(befohlen) ? befohlen : 'stand';
+    const gang = gangFuer(mps, jetzt);
+    if (gang !== jetzt && TEMPO[gang]) {
+      // the new gait starts at the speed Lenny has now (no drop, no jump)
+      const T = TEMPO[gang];
+      tempoIst[gang] = clamp(TEMPO[jetzt] ? tempoIst[jetzt] : T.min, T.min, T.max);
+      Object.assign(G[gang], gangBei(gang, tempoIst[gang]));
+    }
+    if (gang !== 'stand') setzeTempo(gang, mps);
+    if (gang !== befohlen && (gang !== 'stand' || GAENGE.includes(befohlen))) befehl(gang);
+  }
+
   function schritt(dt) {
     dt = clamp(dt, 0, .05);
+    folgeTempo(dt);
     let p = bewegung(dt);
     if (glatt) p = glatt.anwenden(p, dt);
     if (haut) p = haut.anwenden(p, dt);
-    return feder ? feder.anwenden(p, dt) : p;
+    return zehenUeberBoden(feder ? feder.anwenden(p, dt) : p);
+  }
+
+  /** Last guard (Patrick's rule: no bone below the floor): the smoothing
+   * layers carry legs along with the body; a toe that ends up below the
+   * floor turns up about its pad, as the gait's hanging toes do. */
+  function zehenUeberBoden(p) {
+    let J = null;
+    for (const [pfote, zeh, fern] of [['frontPaw', 'frontToe'], ['hindPaw', 'hindToe'], ['farFrontPaw', 'farFrontToe', 1], ['farHindPaw', 'farHindToe', 1]]) {
+      const P = p.joints[pfote], q = p.joints[zeh];
+      if (!P || !q) continue;
+      const boden = (fern ? FAR_BIND : Object.fromEntries(Object.entries(JOINTS)))[zeh][1];
+      if (q.y <= boden + .5) continue;
+      const L = Math.hypot(q.x - P.x, q.y - P.y);
+      const z = Math.asin(clamp((boden - P.y) / L, -1, 1)), vorn = q.x >= P.x;
+      J ??= { ...p.joints };
+      J[zeh] = { x: P.x + (vorn ? 1 : -1) * Math.cos(z) * L, y: P.y + Math.sin(z) * L };
+    }
+    return J ? { ...p, joints: J } : p;
   }
 
   function bewegung(dt) {
@@ -638,7 +735,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return p;
   }
 
-  return { befehl, schritt, get befohlen() { return befohlen; }, get steht() { return modus === 'gang' ? steht() : !lauf && !plan.length; },
+  return { befehl, schritt, get befohlen() { return befohlen; },
+    /** Speed control: `tempo(gang, m/s)` per gait; `automatik(an)` + `fahrt(m/s)`
+     * let the speed pick the gait. */
+    tempo: setzeTempo, tempoVon: g => tempoSoll[g], tempoIst: () => (modus === 'gang' ? mische(mix(), g => TEMPO[g] ? tempoIst[g] : 0) * kJetzt() : 0),
+    automatik(an) { automatisch = !!an; if (an) auto(autoTempo); }, get automatisch() { return automatisch; }, fahrt: auto, get steht() { return modus === 'gang' ? steht() : !lauf && !plan.length; },
     get weltX() { return modus === 'gang' ? weltX : posenWelt; }, get haltung() { return modus === 'gang' ? (steht() ? 'stand' : null) : (lauf ? null : haltung); } };
 
 }

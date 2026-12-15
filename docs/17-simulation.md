@@ -82,3 +82,16 @@ Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
 - Zehen: Die Fingerknöchel wölben sich höher (contour.js). Kleine Locken über den Zehen (`ZEHEN_Y`) lesen sich als Zehen.
 - Sohle: Sie ist eine Kurve statt einer Linie. Das Fell folgt ihr mit 4 Punkten, Zehenspitze und Ballen sind runder.
 - Gilt auch für die Standbilder im Generator. Auf der Website erscheint es erst nach dem nächsten Export.
+
+## Tempo-Regler
+
+- Maßstab: 278 px = 45 cm Widerrist, also `PX_PRO_M = 278 / .45`.
+- Je Gangart gilt `TEMPO[gang] = {min, max, voll, schwung, boden}`.
+  - `min` = Tempo aus der Gangtabelle. Alle Übergänge sind darauf abgestimmt, deshalb ist es auch der Standard.
+  - `max` = Grenze des Rigs. Bis dahin bleiben Pfoten und Zehen über dem Boden, und die Beine erreichen ihr Ziel.
+  - Mit dem Tempo wachsen Schrittlänge (`schwung`) und Flugzeit (sinkender Bodenanteil `boden`) bis `voll`.
+- Grenzen des Rigs: Gehen 0,3–1,3 m/s, Trab 0,7–2,4, Laufen 0,8–3,4, Passgang 0,5–2,0.
+- Echte Hunde dieser Größe (Froude-Abschätzung, Beinlänge 0,45 m): Gehen bis etwa 1,4 m/s, Trab bis 3,5, Galopp bis etwa 8 m/s. Schneller als 3,4 m/s braucht echte Flugphasen (offen).
+- Das Tempo folgt dem Regler mit höchstens `TEMPO_BESCHL` = 2,5 m/s² (kein Sprung).
+- „Gangart automatisch“ (`sim.fahrt(mps)`) wählt die Gangart mit Hysterese: hoch bei Gehen 1,3 / Trab 2,4, runter 0,15 bzw. 0,2 m/s darunter, unter 0,25 m/s stehen.
+- `zehenUeberBoden` dreht eine Zehe, die unter den Boden geriete, um den Ballen nach oben.
