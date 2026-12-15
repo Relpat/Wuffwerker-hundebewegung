@@ -62,18 +62,24 @@ export const PRESETS = Object.freeze({
     // closes to 42° (was 26°), loin and pelvis round so the hip stays ≥ 50°,
     // hind paws further forward so the knee stays ≥ 42°.
     // lie down rear first, the front follows shortly after (Patrick 15.12.2026)
-    folge: { hinten: [0, .65], vorn: [.3, 1] },
+    folge: { hinten: [0, .85], vorn: [.3, 1] },
+    // forepaws stay where they stand, the hind paws too (IK on their spot)
+    anker: 'vorn',
     rumpf: { vorn: -134, hinten: -150, vor: -10, lende: -12, becken: -15, schulterblatt: [-6, 16] },
     kopf: { hals: -6, kopf: 6 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
       vorn: { winkel: [62, 140, -1, 4, 8] },
-      hinten: { vorPivot: 80, y: 470 },
+      // hind paws stay while the rear goes down and back over them; lying,
+      // they shuffle the last bit under the body
+      hinten: { vorPivot: 80, y: 470, schritt: [.5, .72] },
     },
     // `teile`: amount of rear and front on their own clock (folge)
     korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...hindFold(teile.hinten), ...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1], R.hind[0], R.hind[0] + 1]),
       // rear already down, front still standing: the elbow tucks against the chest (as in the sit)
-      { cmd: R.front[1], from: R.front[1] - 1, to: R.front[1] + 1, t: .3, weight: smooth(teile.hinten / .5) }],
+      { cmd: R.front[1], from: R.front[1] - 1, to: R.front[1] + 1, t: .3, weight: smooth(teile.hinten / .5) },
+      // flank fold while the rear goes down over the glued hind paws
+      { cmd: R.hind[0], from: R.hind[0] - 1, to: R.hind[0] + 1, t: .5, weight: smooth(teile.hinten / .3) }],
   },
   pfote: {
     label: 'Pfote geben', gruppe: 'Tricks', text: 'Aus dem Sitz hebt Lenny die nahe Vorderpfote nach vorn.', basis: 'sitz',
@@ -88,12 +94,16 @@ export const PRESETS = Object.freeze({
     // elbows close to 40° at most (gelenke.js; was 13°): upper arm steeper, chest a little higher
     // the front goes down first, the rear stays up
     folge: { vorn: [0, .75], hinten: [.25, 1] },
+    // forepaws stay, the dog bows back over them
+    anker: 'vorn',
     rumpf: { vorn: -132, hinten: 0, vor: -24, schulterblatt: [-6, 16] },
     kopf: { hals: -4, kopf: 8, maul: 8 },
     rute: 'happy',
     beine: {
       vorn: { winkel: [70, 136, -4, -2, 8] },
       vornFern: { winkel: [70, 140, 2, 0, 10] },
+      // the dog bows back over its forepaws: the hind paws step back once
+      hinten: { schritt: [.18, .45] },
     },
     korrekturen: (j, a) => [...foreFold(a), ...relax(a, [R.throat[1], R.front[0] + 1])],
   },
@@ -109,7 +119,7 @@ export const PRESETS = Object.freeze({
     rumpf: { vorn: 6, vor: 12 },
     kopf: { hals: -18, kopf: 4 },
     rute: [64, 6, 2, 0, -2, -2],
-    beine: { vorn: { pfote: [-6, 0] }, hinten: { pfote: [-18, 0] } },
+    // paws stay on their spots (Patrick 15.12.2026), the body leans forward
   },
   angst: {
     label: 'Angst, geduckt', gruppe: 'Körpersprache', text: 'Geduckt mit gebeugten Beinen, Gewicht nach hinten, Rute eingeklemmt.',
@@ -117,7 +127,7 @@ export const PRESETS = Object.freeze({
     kopf: { hals: 22, kopf: -4 },
     rute: 'fearful',
     korrekturen: (j, a) => relax(a, [R.belly[1], R.hind[0]]),
-    beine: { vorn: { pfote: [8, 0] }, hinten: { pfote: [16, 0] } },
+    // paws stay on their spots (Patrick 15.12.2026), the body ducks back
     darstellung: { mimik: 'angst' },
   },
   wegsehen: {
@@ -134,8 +144,10 @@ export const PRESETS = Object.freeze({
     // not stand up as a hump (Patrick 14.12.2026).
     // Hind legs stretched back to the joint limits (hip ≤ 180°, hock ≤ 175°,
     // gelenke.js): the pelvis tips a little, the legs slope to the floor.
-    // no `folge` yet: rear first would swing the stretched hind legs through
-    // the floor; needs two stages (down, then stretch back), see docs/16
+    // Two stages (Patrick 15.12.2026: paws stick to the floor): first the
+    // down (rear first, paws on their spots), then, lying on the chest, the
+    // legs stretch out; only then may they slide, they carry no weight.
+    vorstufe: ['platz', .55], anheben: { hinten: 40, vorn: 20 },
     rumpf: { vorn: -142, hinten: -165, becken: 8, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
@@ -143,7 +155,9 @@ export const PRESETS = Object.freeze({
       vorn: { winkel: [30, 50, 0, 0, 2] },
       hinten: { winkel: [150, 172, 167, 180] },
     },
-    korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1]]), ...relax(teile.vorn, [R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(teile.hinten)],
+    korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1]]), ...relax(teile.vorn, [R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(teile.hinten),
+      // while the hind legs pass under the lifted rear, the hock fold stays smooth
+      ...[R.hind[0] + 11, R.hind[0] + 12].map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: Math.sin(Math.PI * Math.min(1, a / .85)) }))],
     darstellung: { mimik: 'schlafen', beinVorKopf: true },
   },
 });
@@ -191,10 +205,93 @@ export function ruteWedel(name, overrides = {}) {
   return { dauer: WEDEL_RUHIG[name] ?? 2.6, bei: ph => grad0.map((g, i) => g + (i ? 0 : Math.sin(2 * Math.PI * ph))) };
 }
 
+const mischen = (a, b, u) => {
+  if (typeof a === 'number' || typeof b === 'number') return (a ?? 0) + ((b ?? 0) - (a ?? 0)) * u;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.from({ length: Math.max(a?.length || 0, b?.length || 0) }, (_, i) => mischen(a?.[i], b?.[i], u));
+  return Object.fromEntries([...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].map(k => [k, mischen(a?.[k], b?.[k], u)]));
+};
+const LIMB_NAMES = { vorn: ['scapula', 'shoulder', 'elbow', 'carpus', 'frontPaw', 'frontToe'], hinten: ['hip', 'stifle', 'hock', 'hindPaw', 'hindToe'] };
+/** A pose reached over another one (`vorstufe: [name, share]`): up to the
+ * share the dog takes the other pose, then it blends on from there; the
+ * body keeps its place on the floor, the legs go from their angles in the
+ * first pose to their own. */
+function zweiStufen(spec, amount) {
+  const a = Math.max(0, Math.min(1, typeof amount === 'object' ? amount.rumpf ?? 1 : amount));
+  const [name0, bis] = spec.vorstufe;
+  if (a < bis) {
+    const p = pose(name0, a / bis);
+    p.preset = spec.name;
+    return p;
+  }
+  const u = (a - bis) / (1 - bis);
+  const p0 = pose(name0, 1), spec0 = presetSpec(name0), j0 = p0.joints;
+  const winkelVon = (kind, side) => {
+    const n = LIMB_NAMES[kind].map(k => side ? 'far' + k[0].toUpperCase() + k.slice(1) : k);
+    return n.slice(1).map((k, i) => Math.atan2(j0[k].y - j0[n[i]].y, j0[k].x - j0[n[i]].x) / DEG);
+  };
+  const beine = {};
+  for (const kind of ['vorn', 'hinten']) for (const side of ['', 'Fern']) {
+    const ziel = spec.beine?.[kind + side] ?? spec.beine?.[kind];
+    // shortest way round for every segment direction
+    beine[kind + side] = { winkel: winkelVon(kind, side).map((w, i) => w + ((((ziel.winkel[i] ?? w) - w + 540) % 360) - 180) * u) };
+  }
+  const mix = {
+    name: spec.name,
+    // the rear lifts a little so the hind legs can pass under it
+    rumpf: (() => {
+      const r = mischen(spec0.rumpf, spec.rumpf, u), bogen = Math.sin(Math.PI * Math.min(1, u / .85));
+      return { ...r, hinten: r.hinten + (spec.anheben?.hinten ?? 0) * bogen, vorn: r.vorn + (spec.anheben?.vorn ?? 0) * bogen };
+    })(), kopf: mischen(spec0.kopf, spec.kopf, u),
+    rute: Array.isArray(spec0.rute) && Array.isArray(spec.rute) ? mischen(spec0.rute, spec.rute, u) : spec.rute,
+    beine,
+    korrekturen: (j) => [
+      ...(spec0.korrekturen ? spec0.korrekturen(j, 1, { hinten: 1, vorn: 1 }).map(c => ({ ...c, weight: (c.weight ?? 1) * (1 - u) })) : []),
+      ...(spec.korrekturen ? spec.korrekturen(j, u, { hinten: u, vorn: u }) : []),
+    ],
+    darstellung: u >= .5 ? spec.darstellung : spec0.darstellung,
+  };
+  // Hind legs: from the folded down to stretched back the angles alone
+  // would swing the paws through the floor. The paws slide back along the
+  // floor (lying, they carry no weight) on IK, and only near the end the
+  // leg takes its own angles.
+  const v = p0.verschub || 0;
+  const ende = generatePose({ ...mix, beine: { ...beine, hinten: spec.beine.hinten, hintenFern: spec.beine.hintenFern ?? spec.beine.hinten } }, 1).joints;
+  const auf = smooth((u - .7) / .3);
+  const huefte = generatePose(mix, 1).joints;
+  for (const side of ['', 'Fern']) {
+    const n = k => side ? 'far' + k[0].toUpperCase() + k.slice(1) : k;
+    const von = { x: j0[n('hindPaw')].x - v, y: j0[n('hindPaw')].y }, bis = ende[n('hindPaw')];
+    const w = smooth(u), hip = huefte[n('hip')];
+    const ziel = { x: von.x + (bis.x - von.x) * w, y: von.y + (bis.y - von.y) * w };
+    // the paw stays on the floor: never further back than the leg reaches
+    const reich = .97 * (HIND.Lv + HIND.Lb), dy = ziel.y - hip.y;
+    ziel.x = Math.max(ziel.x, hip.x - Math.sqrt(Math.max(0, reich * reich - dy * dy)));
+    const bind = JOINTS.hindPaw;
+    mix.beine['hinten' + side] = { pfote: [ziel.x - bind[0], ziel.y - bind[1]] };
+  }
+  let p = generatePose(mix, 1);
+  if (auf > 0) {
+    for (const side of ['', 'Fern']) {
+      const n = k => side ? 'far' + k[0].toUpperCase() + k.slice(1) : k;
+      const names = LIMB_NAMES.hinten.map(n);
+      const ik = names.slice(1).map((k, i) => Math.atan2(p.joints[k].y - p.joints[names[i]].y, p.joints[k].x - p.joints[names[i]].x) / DEG);
+      const ziel = (spec.beine['hinten' + side] ?? spec.beine.hinten).winkel;
+      mix.beine['hinten' + side] = { winkel: ik.map((w, i) => w + ((((ziel[i] ?? w) - w + 540) % 360) - 180) * auf) };
+    }
+    p = generatePose(mix, 1);
+  }
+  // the chest lies on the floor: the body stays where the down put it
+  verschiebe(p.joints, v, p.correctives);
+  p.trunk.x += v;
+  p.verschub = v;
+  return p;
+}
+
 /** Builds a preset pose. The sit and poses built on it use the approved
  * sitPose (A2.3) and only change what the preset adds. */
 export function pose(name, amount = 1, overrides = {}) {
   const spec = presetSpec(name, overrides);
+  if (spec.vorstufe) return zweiStufen(spec, amount);
   if (spec.basis !== 'sitz') return generatePose(spec, amount);
   // The sit is one blended pose: per-part timing uses the trunk amount.
   if (typeof amount === 'object') amount = Math.max(0, Math.min(1, amount.rumpf ?? 1));
@@ -202,13 +299,38 @@ export function pose(name, amount = 1, overrides = {}) {
   const params = Array.isArray(spec.rute) ? { ...SIT, tailAngles: SIT.tailAngles.map((r, i) => (spec.rute[i] ?? r / DEG) * DEG) } : SIT;
   // `folge`: sit first, then the preset's own move (raw amount, eased inside)
   const teil = r => r ? Math.max(0, Math.min(1, (amount - r[0]) / (r[1] - r[0]))) : amount;
-  const p = sitPose(teil(spec.folge?.sitz), { params });
+  const p = klebenderSitz(teil(spec.folge?.sitz), params);
   p.mode = 'pose'; p.preset = name; p.render = { ...(spec.darstellung || {}) };
   return applyOnSit(p, spec, teil(spec.folge?.pfote));
 }
 
-import { BIND_DIRS } from './generator.js';
-import { solveFront } from '../skeleton/limbs.js';
+import { BIND_DIRS, verschiebe, schrittFenster, schrittAnteil, SCHRITT_HUB } from './generator.js';
+import { solveFront, solveHind, HIND } from '../skeleton/limbs.js';
+import { JOINTS } from '../skeleton/stand.js';
+
+/** Sit with paws that stick to the floor (Patrick 15.12.2026): the forepaws
+ * stay on their spot, the dog sits back; the hind paws tuck forward under
+ * the body in one step each (far one first) instead of sliding. */
+export const SITZ_SCHRITT = [.3, .62];
+function klebenderSitz(amount, params) {
+  const p = sitPose(amount, { params });
+  const fix = q => q.joints.frontPaw.x;
+  verschiebe(p.joints, JOINTS.frontPaw[0] - fix(p), p.correctives);
+  if (amount <= 0) return p;
+  const p1 = sitPose(1, { params });
+  verschiebe(p1.joints, JOINTS.frontPaw[0] - fix(p1));
+  for (const side of ['', 'far']) {
+    const n = k => side ? 'far' + k[0].toUpperCase() + k.slice(1) : k;
+    const bind = { x: JOINTS.hindPaw[0], y: JOINTS.hindPaw[1] };
+    const ende = { x: p1.joints[n('hip')].x + params.pawAhead, y: params.pawY };
+    const { u, bogen } = schrittAnteil(amount, schrittFenster(SITZ_SCHRITT, side));
+    const hub = Math.min(SCHRITT_HUB, .6 * Math.hypot(ende.x - bind.x, ende.y - bind.y));
+    const ziel = { x: bind.x + (ende.x - bind.x) * u, y: bind.y + (ende.y - bind.y) * u - hub * bogen };
+    const hi = solveHind(p.joints[n('hip')], ziel);
+    for (const k of ['hip', 'stifle', 'hock', 'hindPaw', 'hindToe']) p.joints[n(k)] = hi[k];
+  }
+  return p;
+}
 import { pruefeGelenke } from '../skeleton/gelenke.js';
 const DEG = Math.PI / 180;
 const LEG = ['scapula', 'shoulder', 'elbow', 'carpus', 'frontPaw', 'frontToe'];
@@ -237,7 +359,10 @@ function applyOnSit(p, spec, amount) {
   if (w) {
     let q = j.scapula;
     LEG.slice(1).forEach((n, i) => {
-      const d = (cur[i] + (((w[i] - cur[i] + 540) % 360) - 180) * s) * DEG;
+      // the paw comes off the floor first (forearm and paw fold), then the
+      // leg reaches forward: it never slides on the floor
+      const si = i >= 2 ? smooth(amount / .5) : s;
+      const d = (cur[i] + (((w[i] - cur[i] + 540) % 360) - 180) * si) * DEG;
       q = { x: q.x + Math.cos(d) * lens[i], y: q.y + Math.sin(d) * lens[i] };
       j[n] = q;
     });

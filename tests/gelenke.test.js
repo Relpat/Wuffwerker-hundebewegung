@@ -75,7 +75,7 @@ test('order of movements: lying down rear first, give paw only after sitting', (
   assert.ok(Math.abs(pl.scapula.y - stand.scapula.y) < 3, 'Platz: vorn noch oben');
   const pf = pose('pfote', .55).joints, sitz = pose('sitz', 1).joints;
   assert.ok(Math.abs(pf.hip.y - sitz.hip.y) < 3, 'Pfote: sitzt schon');
-  assert.ok(Math.abs(pf.frontPaw.y - sitz.frontPaw.y) < 1, 'Pfote: Pfote noch am Boden');
+  assert.ok(Math.abs(pose('pfote', .5).joints.frontPaw.y - sitz.frontPaw.y) < 1, 'Pfote: Pfote noch am Boden');
 });
 
 test('front paw in the gait: no flick, sticks to the ground in stance', () => {
@@ -105,5 +105,28 @@ test('no bone passes through the floor, in any preset at any step', () => {
     const j = pose(name, s / 50).joints;
     for (const [k, q] of Object.entries(j)) if (!k.startsWith('tail') && q.y !== undefined)
       assert.ok(q.y < floor, `${name} ${s / 50}: ${k} ${(q.y - floor).toFixed(1)} px unter dem Boden`);
+  }
+});
+
+test('a paw on the floor never slides: it stays or it steps (lifted)', () => {
+  // Patrick 15.12.2026: one end stays glued, the rest of the dog follows;
+  // a paw changes its spot only lifted. Lying on the chest (second stage of
+  // the sleep) the legs carry no weight and may slide.
+  const PAWS = ['frontPaw', 'farFrontPaw', 'hindPaw', 'farHindPaw'];
+  for (const name of Object.keys(PRESETS)) {
+    const frei = PRESETS[name].vorstufe?.[1] ?? 1;
+    const rest = pose(name, 0).joints;
+    const start = {};
+    for (let s = 0; s <= 200; s++) {
+      const a = s / 200, j = pose(name, a).joints;
+      if (a > frei) break;
+      for (const k of PAWS) {
+        // on the floor: at its resting height; each time it lands it may
+        // have a new spot, from then on it stays there (± 2 px ≈ 3 mm)
+        if (j[k].y < rest[k].y - .5) { delete start[k]; continue; }
+        start[k] ??= j[k].x;
+        assert.ok(Math.abs(j[k].x - start[k]) < 2, `${name} ${a}: ${k} rutscht ${((j[k].x - start[k]) / PX_PER_CM).toFixed(1)} cm`);
+      }
+    }
   }
 });

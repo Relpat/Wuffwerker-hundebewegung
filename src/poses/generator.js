@@ -39,7 +39,7 @@ import { FRONT, HIND, LIMB_BIND, solveFront, solveHind } from '../skeleton/limbs
 import { posedTrunk } from '../animation/assemble.js';
 import { tailAt, tailAngles, EXPRESSIONS } from '../animation/tail.js';
 import { ARTBOARD } from '../geometry/contour.js';
-import { pruefeGelenke, begrenzeGelenke } from '../skeleton/gelenke.js';
+import { pruefeGelenke, begrenzeGelenke, gelenkWinkel, GELENKE } from '../skeleton/gelenke.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -105,7 +105,19 @@ function solveTrunk(angles, scap, hipY) {
 function fkLeg(kind, root, dirs) {
   const names = LIMBS[kind], out = { [names[0]]: root };
   let p = root;
-  names.slice(1).forEach((n, i) => { const d = dir(dirs[i]); p = { x: p.x + d.x * SEG_LENGTHS[kind][i], y: p.y + d.y * SEG_LENGTHS[kind][i] }; out[n] = p; });
+  names.slice(1).forEach((n, i) => {
+    const L = SEG_LENGTHS[kind][i];
+    let a = dirs[i] * DEG;
+    // a segment that would reach below the floor lies on it instead
+    // (turned the shorter way), bones never pass through the floor
+    if (p.y + Math.sin(a) * L > BODEN_Y) {
+      const q = Math.asin(clamp((BODEN_Y - p.y) / L, -1, 1));
+      const near = b => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+      a = near(q) <= near(Math.PI - q) ? q : Math.PI - q;
+    }
+    p = { x: p.x + Math.cos(a) * L, y: p.y + Math.sin(a) * L };
+    out[n] = p;
+  });
   return { ...out, error: 0 };
 }
 
@@ -115,14 +127,59 @@ const FOLGE = .4;
  * floor line, bones never pass through the floor (Patrick 15.12.2026). */
 export const BODEN_Y = ARTBOARD.groundY - 3;
 const tiefster = leg => Math.max(...Object.values(leg).filter(q => q && q.y !== undefined).map(q => q.y));
-function solveLeg(kind, root, spec = {}, bindPaw, s) {
+/** Segment directions of a foreleg leaning onto a paw on its floor spot. */
+function lehnen(root, paw) {
+  const l = solveFront(root, paw), names = LIMBS.front;
+  return names.slice(1).map((n, i) => ang(l[names[i]], l[n]));
+}
+/** Two-bone fit: point between a and b at distances la, lb, the one of the
+ * two solutions closest to `nah` (stretched towards b if out of reach). */
+function zwischen(a, b, la, lb, nah, gut = () => true) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  if (d >= la + lb - 1e-6 || d < 1e-6) return { x: a.x + dx / d * la, y: a.y + dy / d * la };
+  const x = (d * d + la * la - lb * lb) / (2 * d), h = Math.sqrt(Math.max(0, la * la - x * x));
+  const m = { x: a.x + dx / d * x, y: a.y + dy / d * x };
+  const c = [{ x: m.x - dy / d * h, y: m.y + dx / d * h }, { x: m.x + dy / d * h, y: m.y - dx / d * h }];
+  const dist = q => Math.hypot(q.x - nah.x, q.y - nah.y) + (gut(q) ? 0 : 1e6);
+  return dist(c[0]) <= dist(c[1]) ? c[0] : c[1];
+}
+/** Foreleg by `winkel` with the paw glued to its spot: shoulder blade and
+ * upper arm follow the angles, forearm and metacarpus reach the paw. */
+function klebeVorn(leg0, paw) {
+  // the carpus bends the way it can (gelenke.js), above the floor
+  const { min, max } = GELENKE.handwurzel;
+  const fit = elbow => {
+    const leg = { ...leg0, elbow, frontPaw: paw };
+    const gut = c => { const w = gelenkWinkel({ ...leg, carpus: c }, 'handwurzel'); return w >= min && w <= max && c.y <= BODEN_Y; };
+    const carpus = zwischen(elbow, paw, FRONT.Lc, FRONT.meta, leg0.carpus, gut);
+    const reicht = Math.hypot(paw.x - elbow.x, paw.y - elbow.y) <= FRONT.Lc + FRONT.meta;
+    const l = { ...leg, carpus };
+    return { l, ok: reicht && gelenkWinkel(l, 'ellbogen') >= GELENKE.ellbogen.min };
+  };
+  // the upper arm follows its angle; if the paw is out of reach or the
+  // elbow would close past its limit, it turns just as far as needed
+  const d0 = ang(leg0.shoulder, leg0.elbow);
+  const mit = d => fit({ x: leg0.shoulder.x + Math.cos(d * DEG) * FRONT.Lb, y: leg0.shoulder.y + Math.sin(d * DEG) * FRONT.Lb });
+  let r = fit(leg0.elbow);
+  for (let k = .5; k <= 60 && !r.ok; k += .5) {
+    const a = mit(d0 + k), b = mit(d0 - k);
+    if (a.ok || b.ok) r = a.ok ? a : b;
+  }
+  const leg = r.l, carpus = leg.carpus;
+  // toes stay flat on the floor, they only rise (never dip) with the leg
+  const t = { x: leg0.frontToe.x - leg0.frontPaw.x, y: leg0.frontToe.y - leg0.frontPaw.y };
+  const toe = { x: paw.x + t.x, y: paw.y + t.y };
+  if (toe.y > BODEN_Y) { const l = Math.hypot(t.x, t.y), dy = BODEN_Y - paw.y; toe.y = BODEN_Y; toe.x = paw.x + Math.sign(t.x || 1) * Math.sqrt(Math.max(0, l * l - dy * dy)); }
+  return { ...leg, carpus, frontPaw: { ...paw }, frontToe: toe };
+}
+function solveLeg(kind, root, spec = {}, bindPaw, s, start = BIND_DIRS[kind], kleben = null) {
   if (spec.winkel) {
     // Fold, do not stretch (Patrick 14.12.2026: lying down looked like a
     // rubber band): the foreleg bends at the elbow first, the forearm and
     // paw swing forward later. If the later segments would then pass
     // through the floor, they swing earlier, just as far as needed.
     const spaet = kind === 'front' ? [0, 0, FOLGE, FOLGE, FOLGE] : [0, 0, 0, 0];
-    const at = q => fkLeg(kind, root, BIND_DIRS[kind].map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, i === 0 ? s : Math.max(q, spaet[i] ? smooth((s - spaet[i]) / (1 - spaet[i])) : s))));
+    const at = q => fkLeg(kind, root, start.map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, i === 0 ? s : Math.max(q, spaet[i] ? smooth((s - spaet[i]) / (1 - spaet[i])) : s))));
     let leg = at(0);
     if (tiefster(leg) > BODEN_Y) {
       let best = leg;
@@ -133,13 +190,52 @@ function solveLeg(kind, root, spec = {}, bindPaw, s) {
       }
       leg = best;
     }
-    return leg;
+    return kleben && kind === 'front' ? klebeVorn(leg, kleben) : leg;
   }
   let target = { ...bindPaw };
   if (spec.pfote) target = { x: bindPaw.x + spec.pfote[0] * s, y: bindPaw.y + spec.pfote[1] * s };
   if (spec.vorPivot !== undefined) target = { x: lerp(bindPaw.x, root.x + spec.vorPivot, s), y: lerp(bindPaw.y, spec.y ?? bindPaw.y, s) };
   const opts = { carpalFlex: (spec.beugen || 0) * DEG * s, toeFlex: (spec.zehen || 0) * DEG * s, lift: (spec.heben || 0) * s };
   return kind === 'front' ? solveFront(root, target, opts) : solveHind(root, target, opts);
+}
+
+/** Height a paw is lifted in a step (px, ≈ 3 cm). */
+export const SCHRITT_HUB = 18;
+/** Step window of one leg; the far leg steps first (raw transition share). */
+export function schrittFenster([a, z], side) {
+  const d = side ? .12 : 0;
+  return [Math.max(0, a - d), Math.max(.05, z - d)];
+}
+/** Raw share 0…1 of a step and the paw lift at that point. */
+export function schrittAnteil(roh, [a, z]) {
+  const u = clamp((roh - a) / (z - a), 0, 1);
+  return { u: smooth(u), bogen: Math.sin(Math.PI * u) };
+}
+/** IK leg that steps (Patrick 15.12.2026: paws stick to the floor): the paw
+ * stays on its spot, is lifted in its window [a, z] and set down on the spot
+ * of the end pose; it never slides. */
+function schrittBein(kind, root, spec, bindPaw, fenster, roh, endRoot) {
+  const { u, bogen } = schrittAnteil(roh, fenster);
+  let ziel = bindPaw;
+  if (u > 0) {
+    // spot of the end pose: in front of the pivot (vorPivot), or where the
+    // paw stood relative to its pivot (keeps the stand's leg slope)
+    const r1 = roh >= 1 ? root : endRoot();
+    const r0 = JOINTS[kind === 'front' ? 'scapula' : 'hip'];
+    const t1 = spec.vorPivot !== undefined ? { x: r1.x + spec.vorPivot, y: spec.y ?? bindPaw.y }
+      : { x: bindPaw.x + r1.x - r0[0], y: bindPaw.y };
+    // a short shuffle stays low, a real step lifts the paw ≈ 3 cm
+    const hub = Math.min(SCHRITT_HUB, .6 * Math.hypot(t1.x - bindPaw.x, t1.y - bindPaw.y));
+    ziel = { x: lerp(bindPaw.x, t1.x, u), y: lerp(bindPaw.y, t1.y, u) - hub * bogen };
+  }
+  return kind === 'front' ? solveFront(root, ziel) : solveHind(root, ziel);
+}
+
+/** Moves every point of a pose by dx (whole dog along the floor). */
+export function verschiebe(joints, dx, correctives = []) {
+  if (!dx) return;
+  for (const [k, q] of Object.entries(joints)) if (k !== 'scapulaGleit' && q && typeof q.x === 'number') joints[k] = { ...q, x: q.x + dx };
+  for (const c of correctives) if (c.point) c.point = { ...c.point, x: c.point.x + dx };
 }
 
 /** Builds the rig pose for a spec at `amount` (0 = stand, 1 = full pose). */
@@ -189,6 +285,23 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
   const gleit = { x: (t.schulterblatt?.[0] || 0) * sV, y: (t.schulterblatt?.[1] || 0) * sV };
   joints.scapulaGleit = gleit;
   for (const n of ['scapula', 'farScapula']) joints[n] = { x: joints[n].x + gleit.x, y: joints[n].y + gleit.y };
+  // end pose (for the spot a stepping paw goes to), built once on demand
+  let ende = null;
+  const endPose = () => ende ??= generatePose(spec, 1, { farBind: FAR_BIND, gelenkgrenzen });
+  // Paws stick to the floor (Patrick 15.12.2026): one end stays glued, the
+  // rest of the dog follows. `anker: 'vorn'`: the forepaws stay on their
+  // spot; the whole dog moves back or forth as far as the end pose needs it
+  // (rear and front together, whichever leads), and a foreleg given by
+  // `winkel` starts from the leg that leans onto the glued paw. Legs solved
+  // by IK aim at fixed floor spots anyway; they move only in a step.
+  let verschub = 0, anker = false;
+  if (spec.anker === 'vorn' && legs.vorn?.winkel) {
+    anker = true;
+    verschub = roh >= 1 ? JOINTS.frontPaw[0] - solveLeg('front', joints.scapula, legs.vorn, P(JOINTS.frontPaw), 1).frontPaw.x
+      : endPose().verschub * Math.max(sH, sV, spec.folge?.hinten ? Math.sqrt(roh2(spec.folge.hinten)) : 0);
+    verschiebe(joints, verschub);
+    trunk.x += verschub;
+  }
   let error = 0;
   for (const side of ['', 'far']) {
     const n = j => side ? far(j) : j;
@@ -196,7 +309,10 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
     for (const kind of ['front', 'hind']) {
       const key = (kind === 'front' ? 'vorn' : 'hinten') + (side ? 'Fern' : '');
       const legSpec = legs[key] ?? legs[kind === 'front' ? 'vorn' : 'hinten'];
-      const solved = solveLeg(kind, joints[n(LIMBS[kind][0])], legSpec, bind[kind], kind === 'front' ? sV : sH);
+      const sLeg = kind === 'front' ? sV : sH;
+      const solved = legSpec?.schritt && !legSpec.winkel
+        ? schrittBein(kind, joints[n(LIMBS[kind][0])], legSpec, bind[kind], schrittFenster(legSpec.schritt, side), roh, () => endPose().joints[n(LIMBS[kind][0])])
+        : solveLeg(kind, joints[n(LIMBS[kind][0])], legSpec, bind[kind], sLeg, ...(anker && kind === 'front' && legSpec?.winkel ? [lehnen(joints[n('scapula')], bind.front), bind.front] : []));
       for (const j of LIMBS[kind]) joints[n(j)] = solved[j];
       error = Math.max(error, solved.error);
     }
@@ -208,6 +324,6 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
     tail: { enabled: false }, correctives, floor: ARTBOARD.groundY, targetError: error, farBind: FAR_BIND,
     support: { front: true, hind: true, frontFar: true, hindFar: true },
     render: { ...(spec.darstellung || {}) },
-    gelenke: pruefeGelenke(joints), begrenzt,
+    gelenke: pruefeGelenke(joints), begrenzt, verschub,
   };
 }

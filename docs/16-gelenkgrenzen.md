@@ -56,7 +56,7 @@ Bewegungen haben eine Vorbewegung. Nie alles gleichzeitig.
 - Platz: hinten 0–65 %, vorn 30–100 %. Der Kopf geht mit vorn.
 - Pfote geben: erst Sitz (0–60 %), dann Pfote (50–100 %).
 - Spielverbeugung: vorn zuerst.
-- Schlafen: noch ohne Reihenfolge. Hinten zuerst würde die gestreckten Hinterbeine durch den Boden schwingen. Braucht zwei Stufen (erst Platz, dann Beine nach hinten strecken).
+- Schlafen: zwei Stufen (`vorstufe: ['platz', .55]`). Erst Platz, dann im Liegen die Beine strecken.
 
 ### Boden (Patrick 15.12.2026: „Knochen gehen durch den Boden“)
 
@@ -65,6 +65,24 @@ Kein Knochen darf unter den Boden. Vorher gingen die Vorderbeine bei Platz, Spie
 - `BODEN_Y = groundY − 3` (generator.js). Liegt ein Bein mit festen Winkeln (`winkel`) tiefer, beugen sich zuerst die unteren Glieder (Handwurzel, Zehen) früher, bis das Bein über dem Boden bleibt. Die Endpose ändert sich dadurch nicht.
 - Endwinkel angepasst: Platz vorn [62,140,−1,4,8], Schlafen vorn [30,50,0,0,2], hinten [150,172,167,180], Rumpf vorn −142 / hinten −165.
 - Test: alle Presets in 51 Schritten, kein Gelenkpunkt unter der Bodenlinie.
+
+### Pfoten kleben (Patrick 15.12.2026)
+
+Eine stehende Pfote rutscht nie. Ein Ende bleibt fest, der Rest des Hundes richtet sich danach. Eine Pfote wechselt ihren Platz nur angehoben, mit einem Schritt (Rutschen gäbe es nur auf glattem Boden).
+
+Vorher rutschten die Pfoten in den Übergängen: Sitz vorn 8 cm, hinten 25 cm; Platz 15/20 cm; Spielverbeugung vorn 13 cm; Schlafen 38 cm.
+
+- `anker: 'vorn'` (Platz, Spielverbeugung): Die Vorderpfoten bleiben auf ihrem Platz. Der ganze Hund verschiebt sich (`verschub`, px). Ein Vorderbein mit `winkel` folgt mit Schulterblatt und Oberarm den Winkeln. Unterarm und Mittelhand greifen zur festen Pfote (`klebeVorn`). Ist die Pfote außer Reichweite oder schlösse der Ellbogen zu weit, dreht der Oberarm nach.
+- IK-Beine zielen auf feste Bodenpunkte. `schritt: [a, z]` am Bein: Die Pfote hebt im Fenster ab (bis 3 cm, kurze Schritte flacher) und setzt auf ihrem Platz in der Endpose auf. Das ferne Bein tritt 12 % früher.
+- Sitz (tuck sit): Vorderpfoten fest, der Hund setzt sich zurück. Die Hinterpfoten treten einmal nach vorn unter den Körper (`SITZ_SCHRITT`, je 17 cm). Pfote geben baut darauf auf; die Pfote hebt zuerst ab (Unterarm und Pfote falten), dann greift das Bein nach vorn.
+- Platz: Hinterpfoten fest, Hinterteil sinkt über ihnen (hinten 0–85 %, vorn 30–100 %). Am Ende rücken die Hinterpfoten 3 cm nach (Schritt 50–72 %).
+- Spielverbeugung: Vorderpfoten fest, der Hund verbeugt sich nach hinten. Die Hinterpfoten treten einmal 12 cm zurück.
+- Schlafen: Stufe 2 liegt auf der Brust; die Beine tragen nichts und dürfen gleiten. Das Hinterteil hebt sich kurz (`anheben`), damit die Hinterbeine unter ihm durch nach hinten kommen. Die Hinterpfoten gleiten am Boden, nie weiter als das Bein reicht; ab 70 % nehmen die Beine ihre Winkel an.
+- Starr und Angst: Pfoten bleiben stehen, nur der Körper verlagert sich.
+- Segmente mit `winkel`, die unter den Boden reichen würden, liegen auf ihm (`fkLeg`).
+- Test: Jede Pfote am Boden bleibt in allen Presets in 201 Schritten auf ±2 px (3 mm) an ihrem Platz, bis sie abhebt.
+
+Folge: Die Endposen stehen jetzt an anderer Stelle (Sitz 8 cm, Platz 15 cm, Spielverbeugung 11 cm weiter hinten). Beim Website-Export prüfen.
 
 ### Gang
 
