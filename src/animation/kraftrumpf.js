@@ -71,7 +71,7 @@ const RUHE_V = 1.5;
 /** Largest internal time step, s. */
 const H_MAX = 1 / 240;
 /** Hard limits of the height of each end (px, + = lower than in the stand). */
-export const GRENZE = Object.freeze({ z: 45 });
+export const GRENZE = Object.freeze({ z: 80 });
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

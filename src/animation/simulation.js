@@ -32,7 +32,8 @@
  *   const pose = sim.schritt(dt); // pose like poseAt + pose.welt
  */
 import { JOINTS, FAR_BIND as DEFAULT_FAR_BIND } from '../skeleton/stand.js';
-import { FRONT, HIND } from '../skeleton/limbs.js';
+import { FRONT, HIND, solveFront, solveHind } from '../skeleton/limbs.js';
+import { begrenzeGelenke, pruefeGelenke } from '../skeleton/gelenke.js';
 import { GAITS as STUDIE, ROLL, ROLL_MAX, HIND_HUB, HIND_FRUEH, placeLimbs, gangAbschluss } from './gaits.js';
 import { TORSO_PARAMS, trunkPose } from './body.js';
 import { tailAt, tailAngles } from './tail.js';
@@ -44,7 +45,8 @@ import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 import { federSchicht } from './federn.js';
 import { glaetter, knochenTreu, hautGlaetter } from './glaetten.js';
 import { GALOPP, GALOPP_FRUEH, SENKUNG, galoppRumpf, peitsche, beinPhase } from './galopp.js';
-import { kraftRumpf, TEMPO_ZUG, G as G_PX } from './kraftrumpf.js';
+import { kraftRumpf, TEMPO_ZUG, G as G_PX, VORN_ANTEIL, HUEFTE_X, SCHULTER_X } from './kraftrumpf.js';
+import { absprungPhysik } from './absprung.js';
 
 /** Gaits of the simulation: the study table plus the gallop (galopp.js). */
 const GAITS = Object.freeze({ ...STUDIE, gallop: GALOPP });
@@ -52,6 +54,7 @@ const GAITS = Object.freeze({ ...STUDIE, gallop: GALOPP });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+const lerpP = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
 const frac = x => x - Math.floor(x);
 /** Signed phase difference in (-.5, .5]. */
 const wrap = x => x - Math.round(x);
@@ -70,6 +73,13 @@ export const ANLAUF_ZEIT = 1.0;
 export const HALT_TOLERANZ = 8;
 /** Strongest pull of a swinging leg's clock towards its gait offset (share of the rate). */
 export const KOPPLUNG = .4;
+/** … with the Kraft-Rumpf a swing lasts at least this long (s) unless its
+ * own gait is quicker, a paw's roll-off at least ROLL_ZEIT s. */
+export const SCHWUNG_MIN = .18, ROLL_ZEIT = .05;
+/** With the Kraft-Rumpf a swinging foreleg stops folding its carpus over
+ * the last BEUGE_RAND px before its reach (45 px let the carpus jump when a fast swing reached far
+ * ahead while braking out of the run). */
+export const BEUGE_RAND = 80;
 /** Clock speed of the squaring-up steps after the stop. */
 export const NACHSETZEN = 1.6;
 /** Lift share that stays for the last squaring-up steps. */
@@ -155,6 +165,13 @@ export const SPRUNG_SCHWUNG_KRAFT = .75;
  * remaining swing (Kraft-Rumpf; the rest the hind legs' last push and the
  * back carry; 1 threw the shoulder up out of the forelegs' reach). */
 export const SPRUNG_HUB = .6;
+
+/** … the forepaws reach out high in their first swing (Patrick: "die
+ * Vorderpfoten strecken sich, wie so ein Sprung nach vorne"; share of the
+ * run's lift), and land when the front end has fallen back to this many px
+ * below its stand height, their swing lasting at least SPRUNG_SCHWUNG_MIN s. */
+export const SPRUNG_HUB_VORN = 2;
+export const SPRUNG_LANDUNG = 6, SPRUNG_SCHWUNG_MIN = .26;
 
 /** Smallest speed share the gait starts with out of a pose (the push). */
 export const KSTART_MIN = .12;
@@ -462,11 +479,15 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     // R.schritt below sets the exact value. Without it every swing target
     // lagged one frame, 41 px at 8 m/s, and the paws landed short.)
     weltX += vIst * dt;
-    const rollLen = Math.min(ROLL, g.stance * .3);
+    // (Kraft-Rumpf: a roll-off takes at least ROLL_ZEIT s; a short run
+    // stance at a slow start rolled in one frame and the carpus jumped;
+    // not in the gallop: its paws are snatched up, galopp.js)
+    const rollAlle = Math.min(ROLL, g.stance * .3);
+    const rollKraft = R && !m.gallop ? Math.min(g.stance * .5, Math.max(rollAlle, ROLL_ZEIT / g.period)) : rollAlle;
 
     const paths = {}, pfoten = {};
     for (const b of BEINE) {
-      const L = beine[b];
+      const L = beine[b], rollLen = rollKraft;
       if (!L.zuHause) {
         const fehler = wrap(phase + offset[b] - L.p);
         // After the stop the last squaring-up steps come a little quicker.
@@ -477,7 +498,13 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // paw hardly drifts back, and the legs find their order before the
         // first flight phase can happen.
         const zug = L.schwingt ? 1 : clamp(1 - 2 * k, 0, 1);
-        const rate = (halt ? NACHSETZEN : 1 + zug * clamp(2 * fehler, -KOPPLUNG, KOPPLUNG)) / g.period;
+        let rate = (halt ? NACHSETZEN : 1 + zug * clamp(2 * fehler, -KOPPLUNG, KOPPLUNG)) / g.period;
+        // (Kraft-Rumpf: the pull never squeezes a swing below SCHWUNG_MIN s,
+        // else a long run swing hurried into the pace's order whipped the carpus)
+        if (R && L.schwingt && L.los && !halt) {
+          const u = clamp((L.p - L.los.p) / (1 - L.los.p), 0, 1);
+          rate = Math.min(rate, Math.max(1 / g.period, (1 - L.p) / Math.max(1e-3, (1 - u) * SCHWUNG_MIN)));
+        }
         L.p += dt * rate;
         L.rate = rate;
         // swing → stance: the paw lands where the swing ended
@@ -501,7 +528,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
           if (d > (vorn ? REICHWEITE.vorn : REICHWEITE.hinten) - LOS_RAND) L.p = g.stance - rollLen;
         }
         // stance → swing: remember where and at which clock the pad left the ground
-        if (!L.schwingt && L.p >= g.stance && L.p < 1) { const o = L.ohneRoll ? { dx: 0, dy: 0 } : gerollt(b, ROLL_MAX); L.los = { x: L.x + o.dx, dy: o.dy, p: L.p, gerollt: !L.ohneRoll }; L.schwingt = true; }
+        if (!L.schwingt && L.p >= g.stance && L.p < 1) { const o = L.ohneRoll ? { dx: 0, dy: 0 } : gerollt(b, ROLL_MAX); L.los = { x: L.x + o.dx, dy: o.dy, p: L.p, gerollt: !L.ohneRoll, hub: L.sprungHub }; L.schwingt = true; L.sprungHub = undefined; }
         // stopped body, paw in stance on its spot and not rolling: done
         if (halt && L.p < g.stance - rollLen && Math.abs(L.x - (weltX + zentrum(b, 'stand', FAR_BIND))) <= HALT_TOLERANZ) { L.zuHause = true; L.p = 0; }
       }
@@ -662,9 +689,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       if (!P || P.u === 0) continue;
       const piv = joints[FERN(b) ? (VORN(b) ? 'farScapula' : 'farHip') : (VORN(b) ? 'scapula' : 'hip')];
       const by = STAND_Y(b, FAR_BIND), t = { x: P.ax, y: by + P.y };
-      const d = Math.hypot(t.x - piv.x, t.y - piv.y), R = VORN(b) ? REICHWEITE.vorn : REICHWEITE.hinten;
-      if (VORN(b) && P.cMax != null) P.cMax *= clamp((R - d) / 45, 0, 1);
-      if (d > R - 3) { const f = (R - 3) / d; P.ax = piv.x + (t.x - piv.x) * f; P.y = piv.y + (t.y - piv.y) * f - by; }
+      const d = Math.hypot(t.x - piv.x, t.y - piv.y), weit = VORN(b) ? REICHWEITE.vorn : REICHWEITE.hinten;
+      if (VORN(b) && P.cMax != null) P.cMax *= clamp((weit - d) / (R ? BEUGE_RAND : 45), 0, 1);
+      if (d > weit - 3) { const f = (weit - 3) / d; P.ax = piv.x + (t.x - piv.x) * f; P.y = piv.y + (t.y - piv.y) * f - by; }
     }
     const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
     const correctives = gangAbschluss(joints);
@@ -809,6 +836,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       const gang = insGehen && SPRUNG_GAENGE.includes(nachPose) && SPRUNG_DAUER[v] ? 'sprung' : insGehen && !!AUFBRUCH[v];
       lauf = { von: v, nach: n, t: startT, dauer: gang === 'sprung' ? SPRUNG_DAUER[v] : gang ? AUFBRUCH_DAUER[v] : dauer(v, n), gang }; startT = 0; }
     if (lauf) {
+      if (lauf.gang === 'sprung' && R) return sprungSchritt(dt);
       lauf.t = Math.min(1, lauf.t + dt / lauf.dauer);
       const u = uebergang(lauf.von, lauf.nach, lauf.t, lauf.gang);
       // Getting up into a gait (Patrick 15.12.2026: no stop in between): once
@@ -834,7 +862,73 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return posenPose(ganz(haltung), posenWelt, true);
   }
 
-  function zumGang(dt, dx = 0, kStart = 0, pfoten = null) {
+  /** Leap out of sit or down with the Kraft-Rumpf (K5, absprung.js): the
+   * trunk moves by the ground forces of its paws; the pose gives the shape of
+   * spine, head, tail and the lifted legs. Paws on the floor stay where they
+   * are. Once the forepaws leave the floor the run takes over. */
+  function sprungSchritt(dt) {
+    const l = lauf;
+    zeit += dt;
+    if (!l.phys) {
+      const A = ganz(l.von).joints;
+      l.fest = { hindNear: A.hindPaw, hindFar: A.farHindPaw, frontNear: A.frontPaw, frontFar: A.farFrontPaw };
+      const ik = solveFront(A.scapula, A.frontPaw);
+      l.liegt = Math.hypot(ik.elbow.x - A.elbow.x, ik.elbow.y - A.elbow.y) > 5;
+      const ziel = t => {
+        const J = uebergang(l.von, 'stand', t, 'sprung').p.joints;
+        return { hip: J.hip, scapula: J.scapula, vorn: J.frontPaw.y >= BODEN_Y - 11 ? J.frontPaw : null };
+      };
+      l.phys = absprungPhysik({ ziel, dauer: l.dauer, hinten: A.hindPaw, vorn: A.frontPaw, reichweite: REICHWEITE });
+    }
+    const P = l.phys;
+    P.schritt(dt);
+    l.t = P.t;
+    const u = uebergang(l.von, 'stand', l.t, 'sprung');
+    const p = sprungPose(u.p, P, l);
+    const welt = Object.fromEntries(Object.entries(p.joints).map(([n, q]) => [n, q && Number.isFinite(q.x) && n !== 'scapulaGleit' ? { x: q.x + u.rahmen, y: q.y } : q]));
+    if (!P.vornAm || P.abflug || P.ende) {
+      // hand-over: the run goes on from this frame, joints with their speed
+      const vor = l.vorBild || welt;
+      const z = P.zustand;
+      const naechsteV = Object.fromEntries(Object.entries(welt).filter(([n, q]) => q && Number.isFinite(q.x) && vor[n]).map(([n, q]) => [n, { x: (q.x - vor[n].x) / dt, y: (q.y - vor[n].y) / dt }]));
+      aufstehRest = { naechste: welt, naechsteV, huefte: 0, schulter: 0, vH: 0, vS: 0, vX: z.vx, dx: 0, t: 0, dauer: KORR_ZEIT, von: l.von, t0: l.t, posenDauer: l.dauer, gang: 'sprung' };
+      const pfoten = Object.fromEntries(Object.entries(BEIN).map(([b, d]) => [b, { x: welt[d.pfote].x, y: welt[d.pfote].y, vx: naechsteV[d.pfote]?.x || 0, vy: naechsteV[d.pfote]?.y || 0 }]));
+      posenWelt = u.rahmen; haltung = 'stand'; lauf = null;
+      const abstoss = { ...z, rahmen: u.rahmen, abflug: P.abflug, vornAm: P.vornAm };
+      return zumGang(dt, 0, clamp(z.vx / tempoVon(nachPose), KSTART_MIN, .95), pfoten, abstoss);
+    }
+    l.vorBild = welt;
+    return posenPose(p, u.rahmen, false);
+  }
+
+  /** The pose of the leap moved onto the physics' trunk (turned about its hip
+   * and shifted), the legs of the paws on the floor solved to their spots. */
+  function sprungPose(P0, P, l) {
+    const J0 = P0.joints, z = P.zustand, o = J0.hip;
+    const dphi = z.phi - Math.atan2(J0.scapula.y - o.y, J0.scapula.x - o.x), c = Math.cos(dphi), s = Math.sin(dphi);
+    const bewege = q => ({ x: z.H.x + c * (q.x - o.x) - s * (q.y - o.y), y: z.H.y + s * (q.x - o.x) + c * (q.y - o.y) });
+    const J = {};
+    for (const [n, q] of Object.entries(J0)) J[n] = n === 'scapulaGleit' || !q || !Number.isFinite(q.x) ? q : bewege(q);
+    for (const [b, d] of Object.entries(BEIN)) {
+      const vorn = d.kind === 'front';
+      // forepaws: where the pose has them on the floor, else where they stood last
+      if (vorn && J0[d.pfote].y >= BODEN_Y - 11) l.fest[b] = J0[d.pfote];
+      const fest = l.fest[b];
+      const loes = vorn ? solveFront(J[d.pivot], fest) : solveHind(J[d.pivot], fest);
+      for (const n of d.kette.slice(1)) {
+        const key = n.startsWith('far') ? n[3].toLowerCase() + n.slice(4) : n;
+        if (loes[key]) J[n] = { ...loes[key] };
+      }
+      // (a lying forearm is no IK shape: the pose's own leg at first, the
+      // IK takes over in the first quarter, as in posenfolge's kleben)
+      if (vorn && l.liegt && l.t < .25) for (const n of d.kette.slice(1)) J[n] = lerpP(J[n], bewege(J0[n]), 1 - smooth(l.t / .25));
+    }
+    begrenzeGelenke(J);
+    const correctives = (P0.correctives || []).map(k => k.point ? { ...k, point: bewege(k.point) } : k);
+    return { ...P0, joints: J, correctives, gelenke: pruefeGelenke(J) };
+  }
+
+  function zumGang(dt, dx = 0, kStart = 0, pfoten = null, abstoss = null) {
     {
       // back on four paws: the gait simulation takes over where the dog stands
       // (body still dx behind its stand place while rising into a gait)
@@ -854,6 +948,31 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // they land; their swing ends soon, else the front end has nothing
         // to stand on for a quarter second
         const sprungUhr = R ? SPRUNG_SCHWUNG_KRAFT : SPRUNG_SCHWUNG;
+        if (abstoss) {
+          // K5: the run's clock starts where the leap leaves the paws. Lifted
+          // forepaws land when the front end, falling freely from how the
+          // push left it, is back at its height (SPRUNG_LANDUNG px lower);
+          // forepaws still on the floor start their stance. The other legs
+          // follow the run's order; a paw on the floor whose clock is past
+          // its stance lifts now.
+          const zf = abstoss.V.y - JOINTS.scapula[1], vzf = abstoss.vV.y;
+          const tLand = (-vzf + Math.sqrt(Math.max(0, vzf * vzf + 2 * G_PX * (SPRUNG_LANDUNG - zf)))) / G_PX;
+          const per = uhrWerte({ [erst]: 1 }, abstoss.vx, 0)[erst].period;
+          const off = OFFSETS[erst];
+          // (the legs are in the run's order already: no blend from the stand's)
+          for (const b of BEINE) offset[b] = offsetVon[b] = off[b];
+          phase = abstoss.vornAm ? frac(.02 - off.frontNear) : frac(1 - clamp(tLand, SPRUNG_SCHWUNG_MIN, (1 - g.stance) * per) / per - off.frontNear);
+          for (const b of BEINE) {
+            const L = beine[b], q = pfoten[b], p = frac(phase + off[b]);
+            const amBoden = !VORN(b) || abstoss.vornAm;
+            // (forepaws still on the floor reach out high in their first swing)
+            if (amBoden && p < g.stance) Object.assign(L, { x: q.x, p, schwingt: false, los: null, zuHause: false, ohneRoll: 'sprung', sprungHub: VORN(b) ? SPRUNG_HUB_VORN : undefined });
+            else {
+              const pb = Math.max(p, g.stance);
+              Object.assign(L, { x: q.x, p: pb, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: pb, gerollt: false, vx: q.vx, vy: q.vy, hub: VORN(b) ? SPRUNG_HUB_VORN : 1 }, zuHause: false, ohneRoll: VORN(b) ? false : 'sprung' });
+            }
+          }
+        } else {
         for (const b of BEINE) {
           const L = beine[b], q = pfoten[b];
           if (VORN(b)) Object.assign(L, { x: q.x, p: sprungUhr, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: sprungUhr, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
@@ -862,6 +981,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
           else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - .004 - (b === 'hindFar' ? .03 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: 'sprung' });
         }
         phase = frac(sprungUhr - offset.frontNear);
+        }
         ausSprung = !!R;
       }
       if (erst !== nachPose) gangBefehl(nachPose);
@@ -872,10 +992,17 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // speed of hip and shoulder go to the physics (not to a fading
         // offset); out of the leap it leaves with the upward speed that
         // carries it until the forepaws land (the hind paws lift at once)
+        if (abstoss) {
+          // K5: the trunk goes on exactly as the leap's forces left it
+          const a = abstoss, mV = VORN_ANTEIL;
+          weltX = a.rahmen + (1 - mV) * (a.H.x - HUEFTE_X) + mV * (a.V.x - SCHULTER_X);
+          R.setze({ x: weltX, vx: a.vx, zh: a.H.y - JOINTS.hip[1], vzh: a.vH.y, zf: a.V.y - JOINTS.scapula[1], vzf: a.vV.y, fehler: 0 }); vUhr = a.vx;
+        } else {
         const r = aufstehRest, flug = pfoten ? (1 - SPRUNG_SCHWUNG_KRAFT) * uhrWerte({ [erst]: 1 }, vx, 0)[erst].period : 0;
         const hop = SPRUNG_HUB * G_PX * flug / 2;
         R.setze({ x: weltX, vx, zh: r ? r.huefte : 0, vzh: (r ? r.vH : 0) - hop, zf: r ? r.schulter : 0, vzf: (r ? r.vS : 0) - hop, fehler: 0 }); vUhr = vx;
         if (r) { r.huefte = r.schulter = r.vH = r.vS = 0; }
+        }
       }
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);

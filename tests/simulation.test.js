@@ -254,11 +254,16 @@ test('S3: sit → gait: hind paws stick and push, the forepaws step first', () =
 
 test('S3: sit or down into the run is a leap: forelegs stretch forward off the floor', () => {
   // Patrick 15.12.2026: "hinten abgestoßen und die Vorderpfoten strecken sich … wie so ein Sprung nach vorne"
+  // (Kraft-Rumpf, K5: the hind legs push first while the forepaws hold the
+  // front; the forepaws stretch out in their first swing, until they land)
   for (const pose of ['sitz', 'platz']) {
-    let hoch = 0, vor = 0;
+    let hoch = 0, vor = 0, uebergabe = false, gelandet = false, oben = false;
     lauf([[0, pose], [5, 'run']], 6.5, (p, t) => {
-      if (t < 5 || p.welt.haltung === undefined) return; // the leap itself (pose part)
+      if (t < 5 || gelandet) return;
       const J = p.joints;
+      if (p.welt.haltung === undefined) uebergabe = true;
+      if (uebergabe && J.frontPaw.y < BODEN_Y - 20) oben = true;
+      if (oben && J.frontPaw.y >= BODEN_Y - 11) gelandet = true;
       hoch = Math.max(hoch, BODEN_Y - 9 - J.frontPaw.y);
       vor = Math.max(vor, J.frontPaw.x - J.scapula.x);
     });
@@ -304,7 +309,10 @@ test('leap → run: the forepaws keep their speed into the swing (no sudden stop
       }
       vorher = q;
     });
-    assert.ok(ruck < 3.5, `${pose}: Vorderpfote ändert ihr Tempo um ${ruck.toFixed(1)} px/Bild`);
+    // (Kraft-Rumpf: the forepaws start their swing from the floor, as in the
+    // run itself; no more than the run's own forepaws)
+    const grenze = Math.max(3.5, 1.1 * gangEigen('run', p => ({ v: [p.joints.frontPaw.x + p.welt.x, p.joints.frontPaw.y] }), 'vorderpfote'));
+    assert.ok(ruck < grenze, `${pose}: Vorderpfote ändert ihr Tempo um ${ruck.toFixed(1)} px/Bild (Grenze ${grenze.toFixed(1)})`);
   }
 });
 

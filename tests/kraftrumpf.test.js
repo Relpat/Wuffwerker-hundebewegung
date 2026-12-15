@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulation, BEINE, PX_PRO_M } from '../src/animation/simulation.js';
-import { kraftRumpf, G } from '../src/animation/kraftrumpf.js';
+import { kraftRumpf, G, MU, MAX_KRAFT } from '../src/animation/kraftrumpf.js';
+import { absprungPhysik } from '../src/animation/absprung.js';
 import { pruefeGelenke } from '../src/skeleton/gelenke.js';
 import { BODEN_Y } from '../src/poses/generator.js';
 
@@ -145,5 +146,41 @@ test('K3: out of the leap the trunk hops instead of falling to its stop', () => 
   for (const pose of ['sitz', 'platz']) {
     const sim = lauf([[0, pose], [5, 'run']], 8);
     assert.ok(!sim.kraft.zustand.anschlag, `${pose} → run: Rumpf am Anschlag`);
+  }
+});
+
+test('K5: the leap is pushed by the paws: they only push, never slip, never pull harder than MAX_KRAFT', () => {
+  // a pose path the paws cannot follow: the trunk goes its own way
+  const ziel = t => ({ hip: { x: 350 + 200 * t, y: 425 - 170 * t }, scapula: { x: 445 + 320 * t, y: 255 - 50 * t }, vorn: t < .1 ? { x: 564, y: 471 } : null });
+  const P = absprungPhysik({ ziel, dauer: .6, hinten: { x: 455, y: 470 }, vorn: { x: 564, y: 471 }, reichweite: { vorn: 292, hinten: 247 } });
+  let n = 0;
+  while (P.schritt(1 / 120) && n++ < 200) {
+    for (const f of [P.kraefte.hinten, P.kraefte.vorn]) if (f) {
+      assert.ok(f.y <= 1e-9, `Pfote zieht (${f.y.toFixed(0)})`);
+      assert.ok(Math.abs(f.x) <= MU * -f.y + 1e-6, 'Pfote rutscht');
+      assert.ok(Math.hypot(f.x, f.y) <= MAX_KRAFT * G + 1e-6, 'zu stark');
+    }
+  }
+  assert.ok(n < 200, 'Absprung endet nicht');
+});
+
+test('K5: in the leap the paws on the floor stay on their spots, the trunk goes on smoothly into the run', () => {
+  for (const pose of ['sitz', 'platz']) {
+    let start = null, rutsch = 0, vorV = null, ruck = 0, vor = null, haltung = true;
+    lauf([[0, pose], [5, 'run']], 6.5, (p, t) => {
+      if (t < 5) return;
+      const J = p.joints, w = p.welt.x;
+      const hinten = { x: J.hindPaw.x + w, y: J.hindPaw.y };
+      // the leap itself (pose part): the hind paws do not move
+      if (p.welt.haltung === undefined) haltung = false;
+      if (haltung) { start ??= hinten; rutsch = Math.max(rutsch, Math.hypot(hinten.x - start.x, hinten.y - start.y)); }
+      // the trunk (withers) never jerks, from the leap into the run
+      const q = { x: J.withers.x + w, y: J.withers.y };
+      if (vor) { const v = { x: q.x - vor.x, y: q.y - vor.y }; if (vorV) ruck = Math.max(ruck, Math.hypot(v.x - vorV.x, v.y - vorV.y)); vorV = v; }
+      vor = q;
+    });
+    assert.ok(start, `${pose}: kein Absprung`);
+    assert.ok(rutsch < 1, `${pose}: Hinterpfote rutscht im Absprung ${rutsch.toFixed(1)} px`);
+    assert.ok(ruck < 3, `${pose}: Widerrist ruckt ${ruck.toFixed(1)} px/Bild²`);
   }
 });

@@ -186,3 +186,18 @@ Testgrenzen, die vom alten Laufen (0,81 m/s) stammten, gelten jetzt relativ zum 
 Mit `antrieb: 'kraft'` als Standard scheitern noch 2 von 29 älteren Simulationstests:
 - Absprung aus dem Sitz: Die Vorderpfote ändert ihr Tempo um 7,7 px/Bild (Grenze 3,5). Sie muss in 0,1 s etwa 40 px tief landen, sonst fehlt dem vorderen Rumpfende die Stütze. Länger (0,6 wie kinematisch) fällt der Rumpf an den Anschlag, ein stärkerer Hüpfer hebt die Schulter aus der Reichweite.
 - Laufen (2 m/s) → Passgang: Die Handwurzel ruckt 29,5 px/Bild² (Grenze: Laufen selbst × 1,1 = 21,7). Die Kopplung der Bein-Uhren an den neuen Gang verkürzt den Schwung eines langen Laufschritts. Schwächere Kopplung (0,15–0,25) bricht Gehen, Trab und Galopp.
+
+### K5: Absprung aus Kraft (15.12.2026)
+
+Patrick wählte „Absprung aus Kraft rechnen“. Code: `src/animation/absprung.js`, `sprungSchritt` in `simulation.js`.
+
+- **Rumpf als starrer Körper** von Hüfte bis Schulterblatt (Massen 40 : 60 wie der Kraft-Rumpf). Ihn bewegen nur die Schwerkraft und die Bodenkräfte der Pfoten. Eine Pfote drückt nur, zieht nie, höchstens `MAX_KRAFT` Körpergewichte, seitlich höchstens μ mal ihr Druck.
+- **Was die Muskeln wollen:** den abgenommenen Absprung-Ablauf (ABSPRUNG-Pose und ihre Uhr), als Feder und Dämpfer zum Rumpf der Pose (`ZIEL_FEDER`, `ZIEL_DAEMPFUNG`). Verlangt die Pose mehr, als Pfoten geben können, geht der Körper seinen eigenen Weg. Die Pose liefert nur noch die Form von Rücken, Hals, Kopf, Rute und angehobenen Beinen; der Rumpf wird auf die Physik gedreht und verschoben, Beine mit Pfote am Boden per IK auf ihren Fleck.
+- **Befund:** Mit den Hinterpfoten allein lässt sich der Rumpf aus dem steilen Sitz (−61°) nicht aufrichten, ohne ihn nach vorn zu werfen (bis 2,8 m/s) oder ihn zu drehen (7–11 rad/s, Nase voran). Die Vorderpfoten stützen deshalb, bis ihr Bein gestreckt ist (`VORN_RAND`). Dann übernimmt das Laufen.
+- **Übergabe ans Laufen:** Der Kraft-Rumpf bekommt Lage und Tempo beider Enden. Die Bein-Uhren starten in der Reihenfolge des Laufens. Angehobene Vorderpfoten landen, wenn das vordere Ende im freien Fall wieder auf Höhe ist (`SPRUNG_LANDUNG`, Schwung mindestens `SPRUNG_SCHWUNG_MIN` 0,26 s); Pfoten am Boden bleiben im Stand, die Reichweiten-Regel hebt gestreckte Beine. Der erste Schwung der Vorderpfoten geht hoch nach vorn (`SPRUNG_HUB_VORN`, Patrick: „die Vorderpfoten strecken sich“).
+- **Im Laufen:** Die Kopplung der Bein-Uhren drückt einen Schwung nicht unter `SCHWUNG_MIN` 0,18 s, das Abrollen dauert mindestens `ROLL_ZEIT` 0,05 s (nicht im Galopp), die Handwurzel beugt sich erst `BEUGE_RAND` 80 px vor der Reichweite weniger. Das behebt Laufen → Passgang (Handwurzel 29,5 → unter 21) und Pfote → Laufen (24 → 14,5).
+- `GRENZE.z` 80 px (aus dem Sitz startet die Hüfte bis 64 px tiefer als im Stand).
+
+Tests: K5 in `tests/kraftrumpf.test.js` (Pfoten drücken nur, rutschen nicht; Hinterpfoten bleiben im Absprung auf ihrem Fleck; Widerrist ruckt nicht). Der Absprung-Test prüft die gestreckten Vorderpfoten bis zur ersten Landung; die Tempoänderung der Vorderpfote gilt relativ zum Laufen selbst (× 1,1).
+
+Mit `antrieb: 'kraft'` als Standard: 152 von 153 Tests grün. Offen: Laufen → Passgang, Sprunggelenk 21,1 px/Bild² (Grenze: Laufen selbst × 1,1 = 20,9). Kleine Änderungen an Kopplung und Abrollen verschieben den Ruck zwischen Laufen → Passgang, Laufen → Stehen und Trab → Laufen (je 21–27). Standard bleibt deshalb `'kinematisch'`; die Seite nutzt den Kraft-Rumpf.
