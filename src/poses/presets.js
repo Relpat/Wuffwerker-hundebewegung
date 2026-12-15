@@ -258,6 +258,7 @@ function zweiStufen(spec, amount) {
   const ende = generatePose({ ...mix, beine: { ...beine, hinten: spec.beine.hinten, hintenFern: spec.beine.hintenFern ?? spec.beine.hinten } }, 1).joints;
   const auf = smooth((u - .7) / .3);
   const huefte = generatePose(mix, 1).joints;
+  const ziel0 = 172; // toe direction the stretched paw turns to (deg)
   for (const side of ['', 'Fern']) {
     const n = k => side ? 'far' + k[0].toUpperCase() + k.slice(1) : k;
     const von = { x: j0[n('hindPaw')].x - v, y: j0[n('hindPaw')].y }, bis = ende[n('hindPaw')];
@@ -267,7 +268,10 @@ function zweiStufen(spec, amount) {
     const reich = .97 * (HIND.Lv + HIND.Lb), dy = ziel.y - hip.y;
     ziel.x = Math.max(ziel.x, hip.x - Math.sqrt(Math.max(0, reich * reich - dy * dy)));
     const bind = JOINTS.hindPaw;
-    mix.beine['hinten' + side] = { pfote: [ziel.x - bind[0], ziel.y - bind[1]] };
+    // the toes stretch back through straight down (sole stays below); the
+    // paw rises just as far as the toes need (toeDrop in solveHind)
+    const zehen = (ziel0 - HIND.toeAngle / DEG) * smooth((u - .45) / .4);
+    mix.beine['hinten' + side] = { pfote: [ziel.x - bind[0], ziel.y - bind[1]], zehen };
   }
   let p = generatePose(mix, 1);
   if (auf > 0) {

@@ -146,31 +146,33 @@ function zwischen(a, b, la, lb, nah, gut = () => true) {
 /** Foreleg by `winkel` with the paw glued to its spot: shoulder blade and
  * upper arm follow the angles, forearm and metacarpus reach the paw. */
 function klebeVorn(leg0, paw) {
-  // the carpus bends the way it can (gelenke.js), above the floor
-  const { min, max } = GELENKE.handwurzel;
-  const fit = elbow => {
-    const leg = { ...leg0, elbow, frontPaw: paw };
-    const gut = c => { const w = gelenkWinkel({ ...leg, carpus: c }, 'handwurzel'); return w >= min && w <= max && c.y <= BODEN_Y; };
-    const carpus = zwischen(elbow, paw, FRONT.Lc, FRONT.meta, leg0.carpus, gut);
-    const reicht = Math.hypot(paw.x - elbow.x, paw.y - elbow.y) <= FRONT.Lc + FRONT.meta;
-    const l = { ...leg, carpus };
-    return { l, ok: reicht && gelenkWinkel(l, 'ellbogen') >= GELENKE.ellbogen.min };
+  // Forearm and metacarpus keep the carpus angle of the blended leg (so it
+  // changes smoothly, never flips to its mirror image); the upper arm turns
+  // so this pair reaches the glued paw (the elbow solution nearest to the
+  // blended one).
+  const fore = ang(leg0.elbow, leg0.carpus) * DEG, meta = ang(leg0.carpus, leg0.frontPaw) * DEG;
+  const bau = d => {
+    const rEff = Math.hypot(FRONT.Lc + FRONT.meta * Math.cos(d), FRONT.meta * Math.sin(d));
+    const beta = Math.atan2(FRONT.meta * Math.sin(d), FRONT.Lc + FRONT.meta * Math.cos(d));
+    const elbow = zwischen(leg0.shoulder, paw, FRONT.Lb, rEff, leg0.elbow);
+    const u = Math.atan2(paw.y - elbow.y, paw.x - elbow.x) - beta;
+    return { ...leg0, elbow, carpus: { x: elbow.x + Math.cos(u) * FRONT.Lc, y: elbow.y + Math.sin(u) * FRONT.Lc }, frontPaw: paw };
   };
-  // the upper arm follows its angle; if the paw is out of reach or the
-  // elbow would close past its limit, it turns just as far as needed
-  const d0 = ang(leg0.shoulder, leg0.elbow);
-  const mit = d => fit({ x: leg0.shoulder.x + Math.cos(d * DEG) * FRONT.Lb, y: leg0.shoulder.y + Math.sin(d * DEG) * FRONT.Lb });
-  let r = fit(leg0.elbow);
-  for (let k = .5; k <= 60 && !r.ok; k += .5) {
-    const a = mit(d0 + k), b = mit(d0 - k);
-    if (a.ok || b.ok) r = a.ok ? a : b;
+  // the blended angles may bend the carpus past its limit: hold it there
+  let d = meta - fore, leg = bau(d);
+  const { min, max } = GELENKE.handwurzel;
+  const w = gelenkWinkel(leg, 'handwurzel');
+  if (w > max || w < min) {
+    const zu = (w > max ? w - max : w - min) * DEG;
+    const a = bau(d + zu), b = bau(d - zu);
+    const fehl = l => { const x = gelenkWinkel(l, 'handwurzel'); return Math.max(0, x - max, min - x); };
+    leg = fehl(a) <= fehl(b) ? a : b;
   }
-  const leg = r.l, carpus = leg.carpus;
   // toes stay flat on the floor, they only rise (never dip) with the leg
   const t = { x: leg0.frontToe.x - leg0.frontPaw.x, y: leg0.frontToe.y - leg0.frontPaw.y };
   const toe = { x: paw.x + t.x, y: paw.y + t.y };
   if (toe.y > BODEN_Y) { const l = Math.hypot(t.x, t.y), dy = BODEN_Y - paw.y; toe.y = BODEN_Y; toe.x = paw.x + Math.sign(t.x || 1) * Math.sqrt(Math.max(0, l * l - dy * dy)); }
-  return { ...leg, carpus, frontPaw: { ...paw }, frontToe: toe };
+  return { ...leg, frontPaw: { ...paw }, frontToe: toe };
 }
 function solveLeg(kind, root, spec = {}, bindPaw, s, start = BIND_DIRS[kind], kleben = null) {
   if (spec.winkel) {
@@ -298,7 +300,7 @@ export function generatePose(spec = {}, amount = 1, { farBind: FAR_BIND = DEFAUL
   if (spec.anker === 'vorn' && legs.vorn?.winkel) {
     anker = true;
     verschub = roh >= 1 ? JOINTS.frontPaw[0] - solveLeg('front', joints.scapula, legs.vorn, P(JOINTS.frontPaw), 1).frontPaw.x
-      : endPose().verschub * Math.max(sH, sV, spec.folge?.hinten ? Math.sqrt(roh2(spec.folge.hinten)) : 0);
+      : endPose().verschub * Math.max(sH, sV, spec.folge?.hinten ? 1 - (1 - roh2(spec.folge.hinten)) ** 2 : 0);
     verschiebe(joints, verschub);
     trunk.x += verschub;
   }

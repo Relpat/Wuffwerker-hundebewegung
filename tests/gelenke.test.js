@@ -130,3 +130,17 @@ test('a paw on the floor never slides: it stays or it steps (lifted)', () => {
     }
   }
 });
+
+test('no joint jumps between neighbouring steps of a transition', () => {
+  // Patrick 15.12.2026: a joint jumped from A to B within one frame (the
+  // carpus flipped to its mirror solution, the hind toes flipped).
+  for (const name of Object.keys(PRESETS)) {
+    let prev = null;
+    for (let s = 0; s <= 120; s++) {
+      const j = pose(name, s / 120).joints;
+      if (prev) for (const [k, q] of Object.entries(j)) if (q && q.x !== undefined && prev[k])
+        assert.ok(Math.hypot(q.x - prev[k].x, q.y - prev[k].y) < 25, `${name} ${(s / 120).toFixed(3)}: ${k} springt ${Math.hypot(q.x - prev[k].x, q.y - prev[k].y).toFixed(0)} px`);
+      prev = j;
+    }
+  }
+});
