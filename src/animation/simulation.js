@@ -37,6 +37,10 @@ import { GAITS, ROLL, ROLL_MAX, placeLimbs, gangAbschluss } from './gaits.js';
 import { TORSO_PARAMS, trunkPose } from './body.js';
 import { tailAt, tailAngles } from './tail.js';
 import { posedTrunk } from './assemble.js';
+import { pose as presetPose } from '../poses/presets.js';
+import { ablauf, zurueck } from '../poses/timing.js';
+import { BODEN_Y } from '../poses/generator.js';
+import { verbinde, BEIN } from './posenfolge.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -74,6 +78,22 @@ const OFFSETS = Object.freeze(Object.fromEntries(Object.keys(GAITS).map(g => [g,
   ? { ...GAITS.pace.offsets, frontNear: frac(GAITS.pace.offsets.frontNear - PASS_VERSATZ), frontFar: frac(GAITS.pace.offsets.frontFar - PASS_VERSATZ) }
   : GAITS[g].offsets])));
 
+/** Floor poses the simulation can go into (S3). */
+export const POSEN = Object.freeze(['sitz', 'platz', 'pfote']);
+/** Hip drop (px) while braking towards a floor pose, and how fast it comes. */
+export const VORSITZ = 9;
+const VOR_ZEIT = .4;
+/** Seconds per pose transition (either direction). */
+export const POSEN_DAUER = Object.freeze({ 'stand>sitz': 1.3, 'stand>platz': 2.1, 'stand>pfote': 2.0, 'sitz>platz': 1.8, 'sitz>pfote': 1.0 });
+/** Direct moves between floor poses (pose → pose, posenfolge.js). */
+export const POSEN_WEGE = Object.freeze({
+  // sit → down: the rear stays, the forepaws walk forward one after the
+  // other, the chest goes down behind them
+  'sitz>platz': { anker: 'hinten', folge: { vorn: [.2, 1], hinten: [0, 1] }, schritte: { frontNear: [0, .55], frontFar: [.25, .8] } },
+  // sit → paw: everything stays, the near forepaw comes up
+  'sitz>pfote': { anker: 'hinten', schritte: { frontNear: [0, 1] } },
+});
+
 /** Gait speed in px/s (stride / period). */
 export const tempoVon = g => GAITS[g].stride / GAITS[g].period;
 
@@ -106,7 +126,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let von = { [startGang]: 1 }, nach = { [startGang]: 1 }, w = 1, wDauer = 1;
   // Speed share 0 (standing) … 1 (full gait speed), eased in both directions.
   let k = start === 'stand' ? 0 : 1, kVon = k, kZiel = k, kT = 1, kDauer = 1;
-  let befohlen = start === 'stand' ? 'stand' : startGang;
+  let befohlen = start === 'stand' ? 'stand' : startGang, gangBefohlen = befohlen;
   let zeit = 0, phase = 0, weltX = 0;
   // Leg clocks and their offsets (follow the mix, continuous, no wrap jumps).
   const offset = Object.fromEntries(BEINE.map(b => [b, OFFSETS[startGang][b]]));
@@ -147,9 +167,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     phase = a - frac(OFFSETS[gang][best.anker]);
   }
 
-  function befehl(ziel) {
-    if (ziel !== 'stand' && !GAENGE.includes(ziel)) throw new Error('Unbekannter Befehl: ' + ziel);
-    if (ziel === befohlen) return;
+  function gangBefehl(ziel) {
+    if (ziel === gangBefohlen) return;
     const kNow = kJetzt();
     if (ziel === 'stand') {
       // Slow down in the gait mix of the moment, faster gaits fall back towards walk.
@@ -166,11 +185,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       for (const b of BEINE) { beine[b].zuHause = false; beine[b].ohneRoll = false; }
     }
     offsetVon = { ...offset };
-    befohlen = ziel;
+    gangBefohlen = ziel;
   }
 
-  function schritt(dt) {
-    dt = clamp(dt, 0, .05);
+  function gangSchritt(dt) {
     zeit += dt;
     w = Math.min(1, w + dt / wDauer);
     kT = Math.min(1, kT + dt / kDauer);
@@ -276,7 +294,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     const zyklus = 2 * Math.PI * phase;
     const tp = p => k * mische(m, x => TORSO_PARAMS[x][p]);
     const bob = tp('bob') * Math.sin(2 * zyklus), pitch = tp('pitch') * Math.sin(zyklus + .45);
-    const body = { hipY: bob + pitch, shoulderY: bob - pitch, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 };
+    // A floor pose is waiting (sit, down …): while braking the hip already
+    // sinks a little (Patrick 15.12.2026: "noch während der Bewegung ein bisschen Sitz").
+    const vor = VORSITZ * Math.min(vorRampe, 1 - k);
+    const body = { hipY: bob + pitch + vor, shoulderY: bob - pitch, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 };
     const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
     const head = { enabled: k > 0, cervical: -.65 * slope + amt * .032 * Math.sin(zyklus + .8), cranium: -.6 * slope + amt * .017 * Math.sin(zyklus + 1.45) };
     const trunk = trunkPose(body, head, null);
@@ -300,5 +321,113 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     };
   }
 
-  return { befehl, schritt, get befohlen() { return befohlen; }, get steht() { return steht(); }, get weltX() { return weltX; } };
+  // ---- S3: floor poses (sit, down, paw) ------------------------------------
+  let modus = 'gang';          // 'gang' (gaits, stand) | 'pose' (floor poses)
+  let haltung = 'stand';       // pose reached in pose mode
+  let posenZiel = null;        // pose waited for while braking
+  let vorRampe = 0;            // 0…1, the hip drop before the pose starts
+  let posenWelt = 0;           // world x of the current pose's frame
+  let lauf = null;             // running transition { von, nach, t, dauer }
+  let plan = [];               // queued legs of the route
+  let nachPose = null;         // gait command once the route is back at the stand
+  let startT = 0, letzteHuefte = JOINTS.hip[1];
+  const fertig = {};
+  const ganz = name => fertig[name] ??= presetPose(name, 1);
+  const dauer = (v, n) => POSEN_DAUER[`${v}>${n}`] ?? POSEN_DAUER[`${n}>${v}`] ?? 1.5;
+
+  /** Legs of the way from one pose to another (stand ↔ any pose direct,
+   * floor pose ↔ floor pose direct where POSEN_WEGE has it, else via sit). */
+  function route(von, nach) {
+    if (von === nach) return [];
+    if (von === 'stand' || nach === 'stand' || POSEN_WEGE[`${von}>${nach}`] || POSEN_WEGE[`${nach}>${von}`]) return [[von, nach]];
+    return [[von, 'sitz'], ['sitz', nach]];
+  }
+
+  /** Pose of a transition at t, its frame's world x and the world x of the target pose. */
+  function uebergang(von, nach, t) {
+    if (von === 'stand') return { p: presetPose(nach, ablauf(t)), rahmen: posenWelt, ende: posenWelt };
+    if (nach === 'stand') return { p: presetPose(von, zurueck(t)), rahmen: posenWelt, ende: posenWelt };
+    if (POSEN_WEGE[`${von}>${nach}`]) {
+      const p = verbinde(ganz(von), ganz(nach), t, POSEN_WEGE[`${von}>${nach}`]);
+      return { p, rahmen: posenWelt, ende: posenWelt + p.verbindung.dx };
+    }
+    // backwards along the stored way: the frame is that of the target pose
+    const p = verbinde(ganz(nach), ganz(von), 1 - t, POSEN_WEGE[`${nach}>${von}`]);
+    return { p, rahmen: posenWelt - p.verbindung.dx, ende: posenWelt - p.verbindung.dx };
+  }
+
+  /** Clock of the stand → pose transition at which the hip is as low as now. */
+  function startUhr(name, huefte) {
+    const tief = t => presetPose(name, ablauf(t)).joints.hip.y;
+    if (tief(0) >= huefte) return 0;
+    let a = 0, b = .5;
+    if (tief(b) < huefte) return b;
+    for (let i = 0; i < 18; i++) { const m = (a + b) / 2; if (tief(m) < huefte) a = m; else b = m; }
+    return (a + b) / 2;
+  }
+
+  function posenPose(p, rahmen, ruhig) {
+    const pfoten = {};
+    for (const [b, d] of Object.entries(BEIN)) {
+      const q = p.joints[d.pfote];
+      pfoten[b] = { x: q.x + rahmen, y: q.y, steht: q.y >= BODEN_Y - 14 && !(p.verbindung?.pfoten?.[b] && !p.verbindung.pfoten[b].steht), zuHause: ruhig };
+    }
+    return { ...p, time: zeit, welt: { x: rahmen, tempo: 0, anteil: 0, mix: {}, befohlen, steht: ruhig, haltung: lauf ? null : haltung, pfoten, blick: 0 } };
+  }
+
+  function posenSchritt(dt) {
+    zeit += dt;
+    if (!lauf && plan.length) { const [v, n] = plan.shift(); lauf = { von: v, nach: n, t: startT, dauer: dauer(v, n) }; startT = 0; }
+    if (lauf) {
+      lauf.t = Math.min(1, lauf.t + dt / lauf.dauer);
+      const u = uebergang(lauf.von, lauf.nach, lauf.t);
+      if (lauf.t >= 1) { posenWelt = u.ende; haltung = lauf.nach; lauf = null; }
+      return posenPose(u.p, u.rahmen, false);
+    }
+    if (haltung === 'stand') {
+      // back on four paws: the gait simulation takes over where the dog stands
+      modus = 'gang';
+      weltX = posenWelt;
+      for (const b of BEINE) Object.assign(beine[b], { x: weltX + zentrum(b, 'stand', FAR_BIND), zuHause: true, schwingt: false, los: null, p: 0, ohneRoll: false });
+      gangBefohlen = 'stand';
+      if (nachPose && nachPose !== 'stand') gangBefehl(nachPose);
+      nachPose = null;
+      return gangSchritt(0);
+    }
+    return posenPose(ganz(haltung), posenWelt, true);
+  }
+
+  function befehl(ziel) {
+    if (ziel !== 'stand' && !GAENGE.includes(ziel) && !POSEN.includes(ziel)) throw new Error('Unbekannter Befehl: ' + ziel);
+    if (ziel === befohlen) return;
+    befohlen = ziel;
+    if (modus === 'gang') {
+      if (POSEN.includes(ziel)) { posenZiel = ziel; gangBefehl('stand'); }
+      else { posenZiel = null; vorRampe = 0; gangBefehl(ziel); }
+      return;
+    }
+    // pose mode: the way starts where the running transition ends
+    plan = route(lauf ? lauf.nach : haltung, POSEN.includes(ziel) ? ziel : 'stand');
+    nachPose = POSEN.includes(ziel) ? null : ziel;
+  }
+
+  function schritt(dt) {
+    dt = clamp(dt, 0, .05);
+    if (modus === 'pose') return posenSchritt(dt);
+    vorRampe = posenZiel ? Math.min(1, vorRampe + dt / VOR_ZEIT) : 0;
+    const p = gangSchritt(dt);
+    letzteHuefte = p.joints.hip.y;
+    if (posenZiel && steht() && vorRampe >= 1) {
+      // standing, hip already a little down: the pose takes over from the
+      // clock at which its hip is just as low (no jump)
+      modus = 'pose'; haltung = 'stand'; posenWelt = weltX; lauf = null;
+      plan = route('stand', posenZiel); startT = startUhr(posenZiel, letzteHuefte);
+      posenZiel = null; vorRampe = 0; nachPose = null;
+    }
+    return p;
+  }
+
+  return { befehl, schritt, get befohlen() { return befohlen; }, get steht() { return modus === 'gang' ? steht() : !lauf && !plan.length; },
+    get weltX() { return modus === 'gang' ? weltX : posenWelt; }, get haltung() { return modus === 'gang' ? (steht() ? 'stand' : null) : (lauf ? null : haltung); } };
+
 }

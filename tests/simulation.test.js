@@ -111,3 +111,45 @@ test('pace: hind paw sets down shortly before the fore paw of the same side', ()
     assert.ok(d > .02 && d < .09, `Abstand hinten→vorn ${d.toFixed(3)}`);
   }
 });
+
+// ---- S3: floor poses ----
+const PLAN_S3 = [[0, 'trot'], [3, 'sitz'], [7, 'platz'], [10.5, 'pfote'], [14, 'walk'], [17, 'platz'], [23, 'run'], [27, null]];
+const welt = p => Object.fromEntries(Object.entries(p.joints).filter(([n]) => n !== 'scapulaGleit').map(([n, q]) => [n, { x: q.x + p.welt.x, y: q.y }]));
+
+test('S3: every command is reached (sit, down, paw, up into a gait)', () => {
+  const erreicht = [];
+  lauf(PLAN_S3.filter(([, c]) => c), 27, (p, t) => {
+    // just before the next command: where is the dog?
+    PLAN_S3.forEach(([ts, c], i) => { if (i && Math.abs(t - (ts - .1)) < 1e-6) erreicht.push(p.welt.haltung ?? (p.welt.tempo > 0 ? 'laeuft' : '?')); });
+  });
+  assert.deepEqual(erreicht, ['laeuft', 'sitz', 'platz', 'pfote', 'laeuft', 'platz', 'laeuft']);
+});
+
+test('S3: no joint jumps in the world, also when a pose starts out of a gait', () => {
+  let prev;
+  lauf(PLAN_S3.filter(([, c]) => c), 27, p => {
+    const J = welt(p);
+    if (prev) for (const n of Object.keys(J)) {
+      const d = Math.hypot(J[n].x - prev[n].x, J[n].y - prev[n].y);
+      assert.ok(d < 30, `${n} springt ${d.toFixed(1)} px bei t=${p.time.toFixed(2)}`);
+    }
+    prev = J;
+  });
+});
+
+test('S3: sit → down keeps the hind paws, the forepaws walk forward', () => {
+  let start, ende;
+  lauf([[0, 'sitz'], [3, 'platz']], 6, (p, t) => {
+    const J = welt(p);
+    if (Math.abs(t - 2.9) < 1e-6) start = J;
+    if (Math.abs(t - 5.9) < 1e-6) ende = J;
+  });
+  assert.ok(Math.abs(ende.hindPaw.x - start.hindPaw.x) < 1.5, 'Hinterpfote bleibt');
+  assert.ok(ende.frontPaw.x - start.frontPaw.x > 80, 'Vorderpfote läuft nach vorn');
+});
+
+test('S3: while braking for a sit the hip already sinks', () => {
+  let tief = 0;
+  lauf([[0, 'walk'], [3, 'sitz']], 4.8, (p, t) => { if (t > 3 && p.welt.tempo > 0) tief = Math.max(tief, p.joints.hip.y - JOINTS.hip[1]); });
+  assert.ok(tief > 3, `Hüfte nur ${tief.toFixed(1)} px tiefer`);
+});

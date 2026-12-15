@@ -35,3 +35,13 @@ Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf fü
 - Passgang leicht versetzt: das Hinterbein setzt 5 % des Zyklus vor dem Vorderbein derselben Seite auf (`PASS_VERSATZ`, nur in der Simulation; `gaits.js` behält v7.5.1).
 - Anlaufen in der Phasenfolge der Gangart, kein Flug beim Start in den Passgang.
 - Angehobene Pfoten haben eine runde Sohle (`fell.js`).
+
+## S3: Sitz, Platz, Pfote (15.12.2026)
+
+- Knöpfe Sitz, Platz, Pfote. Aus einer Gangart bremst Lenny erst ab. Dabei senkt sich die Hüfte schon um 9 px (`VORSITZ`). Der Übergang Stand → Pose startet an der Stelle, an der die Pose die Hüfte genauso tief hat (`startUhr`), also ohne Sprung.
+- Stand ↔ Pose: die Presets (`pose(name, ablauf(t))`, rückwärts `zurueck(t)`), mit allen Regeln dort (Platz hinten zuerst, Pfote erst Sitz).
+- Pose ↔ Pose direkt (`src/animation/posenfolge.js`, `verbinde`): Sitz → Platz: das Hinterteil bleibt, die Vorderpfoten laufen nacheinander vor, die Brust geht danach runter. Sitz → Pfote: nur die nahe Vorderpfote hebt sich. Platz ↔ Pfote geht über Sitz.
+- Knochen werden Winkel für Winkel gemischt (keine Längenänderung), klebende Pfoten per IK auf ihrem Platz, Gelenke an ihren Grenzen gehalten.
+- Kamera folgt dem Widerrist in der Welt; der Rahmen einer Pose darf springen, das Bild nicht.
+
+Grenzen: die Rutenspitze liegt im Preset Platz unter der Bodenlinie, und eine Hinterpfote rutscht beim Platz aus dem Stand bis 7 px (beides vorher schon im Preset). Schlafen, Spielverbeugung usw. sind noch nicht als Knöpfe da.

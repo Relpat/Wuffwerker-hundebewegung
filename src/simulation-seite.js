@@ -1,6 +1,7 @@
 /** Simulation (S1–S2): buttons send commands, the dog moves on smoothly.
  * Pure DOM + SVG like the pose page; the world scrolls under Lenny. */
 import { simulation, BEINE } from './animation/simulation.js';
+import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
 import { poseSvg } from '../scripts/svg.mjs';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
@@ -9,15 +10,23 @@ import './style.css';
 const $ = s => document.querySelector(s);
 const VIEW = [180, 90, 700, 410];
 const BODEN = 471, ABSTAND = 70, MAX_SPUREN = 24;
-const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', pace: 'Passgang' };
+const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
+const POSE = new Set(['sitz', 'platz', 'pfote']);
 const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const sim = simulation({ start: 'stand' });
 let pose = sim.schritt(0), pausiert = false, spuren = [];
+// Camera: follows the withers in the world. A pose that moves its frame
+// (sit → down walks forward) then does not make the picture jump.
+const kameraZiel = p => p.welt.x + p.joints.withers.x - JOINTS.withers[0];
+let kamera = kameraZiel(pose);
 const vorher = {};
 
 /** What the dog is doing right now, in words. */
 function status(w) {
+  if (w.haltung && w.haltung !== 'stand') return NAME[w.haltung];
+  if (w.haltung === null && !w.mix?.walk && !w.tempo && w.anteil === 0 && Object.keys(w.mix).length === 0) return `wechselt → ${NAME[w.befohlen]}`;
+  if (POSE.has(w.befohlen) && w.tempo > 0) return `bremst · gleich ${NAME[w.befohlen]}`;
   if (w.steht) return 'steht';
   const gaenge = Object.entries(w.mix).filter(([, a]) => a > .02).sort((a, b) => b[1] - a[1]);
   if (w.befohlen === 'stand') return w.tempo > 0 ? 'wird langsamer' : 'setzt nach';
@@ -44,14 +53,14 @@ function spurenSvg(weltX) {
 }
 
 function zeichne() {
-  const w = pose.welt;
+  const w = pose.welt, versatz = (w.x - kamera).toFixed(1);
   let svg;
   if ($('#sim-skelett').checked) {
     svg = poseSvg(pose, { view: VIEW, skin: true });
-    svg = svg.replace('</svg>', `${spurenSvg(w.x)}</svg>`);
+    svg = svg.replace(/(<svg[^>]*>)([\s\S]*)<\/svg>$/, (m, kopf, rest) => `${kopf}<g transform="translate(${versatz} 0)">${rest}</g>${spurenSvg(kamera)}</svg>`);
   } else {
     svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
-      + boden(w.x) + spurenSvg(w.x) + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick }), farben: LENNY_FARBEN, id: 'sim' }) + '</svg>';
+      + boden(kamera) + spurenSvg(kamera) + `<g transform="translate(${versatz} 0)">` + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick }), farben: LENNY_FARBEN, id: 'sim' }) + '</g></svg>';
   }
   $('#sim-stage').innerHTML = svg;
   $('#sim-status').textContent = status(w);
@@ -65,7 +74,7 @@ function merkeSpuren() {
     if (f.steht && vorher[b] === false) spuren.push({ x: f.x, fern: b.endsWith('Far') });
     vorher[b] = f.steht;
   }
-  const links = pose.welt.x + VIEW[0] - 40;
+  const links = kamera + VIEW[0] - 40;
   spuren = spuren.filter(p => p.x > links).slice(-MAX_SPUREN);
 }
 
@@ -77,7 +86,11 @@ function takt(jetzt) {
     const faktor = Number($('#sim-tempo').value);
     // small sub-steps keep the paw logic exact at any frame rate
     let rest = dt * faktor;
-    while (rest > 1e-6) { const h = Math.min(rest, 1 / 120); pose = sim.schritt(h); merkeSpuren(); rest -= h; }
+    while (rest > 1e-6) {
+      const h = Math.min(rest, 1 / 120);
+      pose = sim.schritt(h); merkeSpuren(); rest -= h;
+      kamera = kameraZiel(pose);
+    }
     zeichne();
   }
   requestAnimationFrame(takt);
