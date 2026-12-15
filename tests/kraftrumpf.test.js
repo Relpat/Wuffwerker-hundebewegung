@@ -39,8 +39,6 @@ test('Kraft-Rumpf: standing, the paws carry the trunk at rest', () => {
 const RUHIG = [-4, 12], FLUG = [-15, 44];
 const FAELLE = [['walk', .31, RUHIG], ['walk', 1.3, RUHIG], ['trot', .69, RUHIG], ['trot', 2.4, RUHIG], ['pace', .49, RUHIG], ['pace', 2, RUHIG],
   ['run', 2, FLUG], ['run', 3.4, FLUG], ['gallop', 3, FLUG]];
-// Open (K3): gallop above about 4 m/s, the hind legs do not reach their prints
-// in time (IK up to 5 px at 5.5 m/s, 20 px at 8 m/s), see docs/17-simulation.md.
 for (const [g, v, [zMin, zMax]] of FAELLE) test(`Kraft-Rumpf: ${g} at ${v} m/s, speed comes from the pushes, trunk steady`, () => {
   const tempo = [], last = {};
   const sim = lauf([[0, g]], 8, (p, t, S) => {
@@ -98,4 +96,54 @@ test('Kraft-Rumpf: trunk, neck, head and tail never jerk through gaits and poses
     P2 = P1; P1 = P;
   });
   assert.ok(schlimmst.a < 8, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei t=${schlimmst.t.toFixed(2)}`);
+});
+
+// ---- K3: the leg clocks follow the real speed of the body ------------------
+const PFOTE = { hindNear: 'hindPaw', frontNear: 'frontPaw', hindFar: 'farHindPaw', frontFar: 'farFrontPaw' };
+
+test('K3: gallop 3 to 8 m/s, every paw stands on its print, legs reach, joints in range', () => {
+  for (const v of [3.02, 4, 5.5, 6.5, 8]) {
+    let last = {};
+    const sim = lauf([[0, 'gallop']], 7, (p, t) => {
+      if (t < 5) return;
+      assert.ok(p.targetError < 1, `${v} m/s: IK-Fehler ${p.targetError.toFixed(1)} bei t=${t.toFixed(2)}`);
+      assert.deepEqual(pruefeGelenke(p.joints), [], `${v} m/s: Gelenke bei t=${t.toFixed(2)}`);
+      for (const b of BEINE) {
+        const f = p.welt.pfoten[b], j = p.joints[PFOTE[b]];
+        if (f.steht) assert.ok(Math.hypot(f.x - p.welt.x - j.x, f.y - j.y) < 1, `${v} m/s: ${b} steht nicht auf seinem Abdruck bei t=${t.toFixed(2)}`);
+        if (f.steht && last[b]?.steht && Math.abs(f.y - last[b].y) < 1e-9) assert.ok(Math.abs(f.x - last[b].x) < 1e-6, `${v} m/s: ${b} rutscht`);
+        last[b] = f;
+      }
+    }, { gallop: v, run: 3.4 });
+    assert.ok(!sim.kraft.zustand.anschlag, `${v} m/s: Rumpf am Anschlag`);
+  }
+});
+
+test('K3: from every gait the dog stops and the trunk comes to rest', () => {
+  for (const g of ['walk', 'trot', 'run', 'gallop', 'pace']) {
+    const sim = lauf([[0, g], [4, 'stand']], 9, null, g === 'gallop' ? { gallop: 6 } : {});
+    assert.ok(sim.steht, `${g}: steht nicht`);
+    const z = sim.kraft.zustand;
+    assert.ok(z.ruht && z.vx === 0, `${g}: Rumpf kommt nicht zur Ruhe (vx ${z.vx})`);
+  }
+});
+
+test('K3: starting from the stand, a swinging paw never goes back', () => {
+  for (const g of ['walk', 'trot', 'run', 'pace']) {
+    const last = {};
+    lauf([[0, g]], 3, (p, t) => {
+      for (const b of BEINE) {
+        const f = p.welt.pfoten[b];
+        if (!f.steht && last[b] && !last[b].steht) assert.ok(f.x >= last[b].x - .5, `${g}: ${b} schwingt zurück bei t=${t.toFixed(2)}`);
+        last[b] = f;
+      }
+    });
+  }
+});
+
+test('K3: out of the leap the trunk hops instead of falling to its stop', () => {
+  for (const pose of ['sitz', 'platz']) {
+    const sim = lauf([[0, pose], [5, 'run']], 8);
+    assert.ok(!sim.kraft.zustand.anschlag, `${pose} → run: Rumpf am Anschlag`);
+  }
 });

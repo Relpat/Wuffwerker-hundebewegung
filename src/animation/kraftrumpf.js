@@ -93,7 +93,8 @@ export function kraftRumpf({ x = 0, vx = 0 } = {}) {
     // How much of the weight comes as a push per stride (flight possible)
     // instead of being shared by the paws on the floor at every moment:
     // walking (long time on the floor) shares, running and galloping push.
-    const flug = clamp((.55 - o.duty) / .3, 0, 1);
+    // (standing, halt: the paws share the weight and the legs are struts)
+    const flug = o.halt ? 0 : clamp((.55 - o.duty) / .3, 0, 1);
     // geometry of each standing leg; a straight leg pushes no more
     const beinDaten = beine.map(b => {
       const E = ENDE[b.vorn ? 'vorn' : 'hinten'];

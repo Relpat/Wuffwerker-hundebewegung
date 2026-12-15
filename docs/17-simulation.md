@@ -152,7 +152,21 @@ Abgestimmt (Tests `tests/kraftrumpf.test.js`): Stehen in Ruhe; Gehen 0,31 und 1,
 
 Gemessen im gleichmäßigen Lauf (Kraft-Rumpf): Laufen 2 und 3,4 m/s und Galopp 3 m/s: Tempo ±5 %, IK < 4 px, Pfoten kleben, nichts unter dem Boden (Tests). Galopp 5,5 m/s: Tempo 5,35–5,64, IK bis 5 px in 1 % der Bilder; 8 m/s: IK bis 20 px in 5 % der Bilder.
 
-Offen (K3):
-- Galopp über etwa 4 m/s: Die Hinterbeine erreichen ihre Abdrücke nicht rechtzeitig (Pfote landet zu kurz, steht dann bis 190 px hinter der Hüfte).
-- Mit `antrieb: 'kraft'` scheitern noch 13 der 29 älteren Simulationstests: Start aus dem Stand (Pfote schwingt kurz zurück), Absprung aus Sitz/Platz ins Laufen (Ruck), Wechsel mit Galopp (IK), Haut-Ruck bei Laufen → Trab. Zwei Tests setzen das alte Verhalten voraus (Laufen ab 0,81 m/s; Tempo ändert sich je Bild höchstens um 2,5 m/s² – im Kraft-Rumpf schwankt das Tempo innerhalb eines Schritts natürlich).
-- Vorschlag K3: Die Bein-Uhren folgen dem echten Körpertempo statt dem geplanten. Dann passen Schrittlänge und Bodenzeit immer zum Körper; die meisten offenen Punkte gehen auf diese Lücke zurück.
+### K3: Bein-Uhren folgen dem Körpertempo (15.12.2026)
+
+Patrick wählte „K3: Beine folgen dem Körpertempo“.
+
+- **Hauptursache Galopp über 4 m/s:** Das Landeziel jeder Pfote wurde mit der Körperlage des *vorigen* Bildes gerechnet. Der Kraft-Rumpf setzt seine Lage erst nach den Beinen. Bei 8 m/s fehlten dadurch 41 px je Bild, die Pfoten landeten zu kurz. Jetzt rechnet die Simulation vor den Beinen mit der Lage nach diesem Schritt.
+- **Bein-Uhren am echten Tempo:** Periode und Bodenanteil jedes Gangs kommen aus dem Tempo, das der Körper wirklich hat (`vUhr`, geglättet über `UHR_GLAETTUNG` 0,15 s, weil die Stöße das Tempo innerhalb eines Schritts schwanken lassen). Der Plan (`k`, Wunschtempo) setzt nur noch das Wunschtempo des Rumpfs.
+- **Landeziel aus der Körpervorhersage:** Die Vorschau rechnet, wie der Rumpf dem Plan mit seiner eigenen Trägheit folgt (`TEMPO_ZUG`), statt den Plan selbst anzunehmen. Raibert-Anteil bleibt.
+- **Grenzen des Landeziels:** höchstens Reichweite − 8 px vor dem Drehpunkt (`LANDE_RAND`, beim starken Bremsen landete die Pfote sonst außer Reichweite); mindestens dort, wo die Pfote abhob (der erste Schritt aus dem Stand schwang sonst zurück). Hebt eine Pfote schon mit Tempo ab (aus dem Absprung), landet sie mindestens ein Drittel ihres Tempos × Schwungzeit weiter (die Hermite-Bahn kehrt dann nicht um). Bremst der Körper im Schwung, bleibt die Pfote stehen statt zurückzuschwingen. Nachsetzschritte nach dem Anhalten dürfen zurück.
+- **Anhalten:** Steht Lenny (`halt`), tragen die Beine als Stützen ohne eigenen Hebelschub. Vorher blieb der Rumpf nach dem Laufen 3 px neben seinem Platz hängen und kam nie zur Ruhe; aus dem Galopp stand Lenny nach 5 s noch nicht.
+- **Galopphöhe neu:** `KRAFT_SENKUNG` 1,4 × `SENKUNG` × (0,5 + 0,3 × Tempoanteil) statt 1,8 × (0,5 + 0,5 ×). `KRAFT_RUNDUNG` 0,7: Mit dem Kraft-Rumpf rundet sich der Rücken im Galopp nur zu 70 %; die volle Rundung brachte die Hüfte bei 8 m/s ans Ende ihres Bereichs, die abrollende Hinterpfote lag dann bis 15 px neben ihrem Abdruck.
+- **Absprung aus Sitz/Platz:** Die Vorderpfoten landen schneller (`SPRUNG_SCHWUNG_KRAFT` 0,8 statt 0,6), der Rumpf startet mit der Aufwärtsgeschwindigkeit, die ihn bis zur Landung trägt (kurzer Hüpfer). Vorher fiel das vordere Ende 0,25 s ohne Stütze und schlug am Anschlag (45 px) an. Bis zum vollen Tempoanteil darf die Lauf-Uhr dabei unter `KRAFT_MIN` laufen (`ausSprung`).
+
+Gemessen (Kraft-Rumpf, 1/120 s, je 2 s gleichmäßiger Galopp): 3, 4, 5,5, 6,5 und 8 m/s: IK-Fehler 0, jede Pfote auf ihrem Abdruck, Gelenke in Grenzen, kein Anschlag. Neue Tests in `tests/kraftrumpf.test.js` (Galopp 3–8 m/s, Anhalten aus jedem Gang, Start ohne Zurückschwingen, Absprung ohne Anschlag).
+
+Ältere Simulationstests mit `antrieb: 'kraft'` als Standard: 8 von 29 scheitern (vorher 15 bei gleichem Stand der Tests; die Übergabe nannte 13).
+- Zwei setzen das alte Verhalten voraus: Laufen ab 0,81 m/s (Kraft-Rumpf: 2 m/s) und Tempoänderung ≤ 2,5 m/s² je Bild.
+- Drei feste Grenzen stammen vom langsamen Laufen (0,81 m/s): Gelenk springt < 25 bzw. 30 px je Bild, Laufen → Galopp → Laufen ruckt < 10 px/Bild². Das gleichmäßige Laufen mit 2 m/s erreicht selbst Beingelenke 19,7 px/Bild² (Grenze 18) und Haut 12,4 (Grenze 12); der Galopp mit 7 m/s selbst 10,0 (Grenze 10).
+- Drei echte Restfehler, alle beim Absprung aus Sitz/Platz ins Laufen: Vorderpfote ändert ihr Tempo um 13,8 px/Bild (Grenze 3,5), Handwurzel ruckt 53,8 px/Bild², Haut-Punkt 33 bis 33,8 px/Bild². Ursache: Der Absprung übergibt bei etwa 1 m/s mit weit gestreckten Beinen an ein Laufen, das erst ab 2 m/s stimmt.
