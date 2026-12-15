@@ -150,7 +150,11 @@ export const SPRUNG_UEBERGABE = .96;
 /** Leg clock of the forepaws at the hand-over (their swing goes on to 1). */
 export const SPRUNG_SCHWUNG = .6;
 /** … with the Kraft-Rumpf (K3). */
-export const SPRUNG_SCHWUNG_KRAFT = .8;
+export const SPRUNG_SCHWUNG_KRAFT = .75;
+/** Share of the hop that would carry the trunk through the forepaws' whole
+ * remaining swing (Kraft-Rumpf; the rest the hind legs' last push and the
+ * back carry; 1 threw the shoulder up out of the forelegs' reach). */
+export const SPRUNG_HUB = .6;
 
 /** Smallest speed share the gait starts with out of a pose (the push). */
 export const KSTART_MIN = .12;
@@ -481,6 +485,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
           L.p -= 1;
           if (L.schwingt) L.x = L.ziel ?? L.x;
           L.schwingt = false; L.los = null;
+          // out of the leap the hind paws leave flat once; set down in the
+          // gait they roll off again (they stayed flat for good before)
+          if (L.ohneRoll === 'sprung') L.ohneRoll = false;
           // Squaring up: home when the body has stopped and the paw is on its spot.
           if (halt && Math.abs(L.x - (weltX + zentrum(b, 'stand', FAR_BIND))) <= HALT_TOLERANZ) { L.zuHause = true; L.p = 0; }
         }
@@ -527,12 +534,17 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // at most REICHWEITE − LANDE_RAND ahead of its pivot)
         if (R) {
           const vorn = VORN(b), piv = FERN(b) ? FAR_BIND[vorn ? 'farScapula' : 'farHip'] : JOINTS[vorn ? 'scapula' : 'hip'];
-          const dy = STAND_Y(b, FAR_BIND) - piv[1] - R.zustand[vorn ? 'zf' : 'zh'];
+          // (height of the pivot at touchdown: in the flight out of the leap it
+          // falls with g)
+          const Z = R.zustand, frei = ausSprung && !R.kraefte.some(f => f.fy);
+          const zLand = Z[vorn ? 'zf' : 'zh'] + (frei ? Z[vorn ? 'vzf' : 'vzh'] * rest + G_PX * rest * rest / 2 : 0);
+          const dy = STAND_Y(b, FAR_BIND) - piv[1] - clamp(zLand, -45, 45);
           // a paw already moving forward (out of the leap) carries on at least
           // a third of its speed × swing time: the Hermite swing then slows
           // down to the touchdown without turning back
-          const minVor = Math.max(0, (L.los.vx || 0) * (L.los.T ?? (1 - L.los.p) / (L.rate || 1 / g.period))) / 3;
+          const minVor = Math.max(0, (L.los.vx || 0) * (L.los.T ?? (1 - L.los.p) / (L.rate || 1 / g.period))) / 2;
           const vor = Math.sqrt(Math.max(0, ((vorn ? REICHWEITE.vorn : REICHWEITE.hinten) - LANDE_RAND) ** 2 - dy * dy));
+
           L.ziel = Math.min(Math.max(L.ziel + (vIst - g.tempo) * RAIBERT, halt ? -Infinity : L.los.x + minVor), weltX + z.weg + piv[0] + vor);
         }
         // gallop: the paw is whipped forward (galopp.js peitsche)
@@ -555,7 +567,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = u + frueh * u * (1 - u);
         y = start.dy * (1 - smooth(u)) + (start.vy || 0) * T * h10 - (start.hub ?? 1) * hub * f * Math.sin(Math.PI * wu) ** 2;
         const ra = L.los.gerollt ? 1 : 0;
-        path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
+        // (b: roll-off share placeLimbs reads at u = 0; a flat paw lifting has none,
+        // its carpus flicked for one frame on squaring-up steps)
+        path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: u === 0 ? ra : 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
       }
       path.ax = x - weltX;
       path.wx = x;
@@ -845,7 +859,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
           if (VORN(b)) Object.assign(L, { x: q.x, p: sprungUhr, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: sprungUhr, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
           // (Kraft-Rumpf: the hind paws carry the body until the forepaws
           // land, else the whole dog falls through a long flight)
-          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - .004 - (b === 'hindFar' ? .03 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: true });
+          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - .004 - (b === 'hindFar' ? .03 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: 'sprung' });
         }
         phase = frac(sprungUhr - offset.frontNear);
         ausSprung = !!R;
@@ -854,10 +868,14 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       // the trunk starts at rest where the pose left it, with the speed it had
       if (R) {
         const vx = aufstehRest ? clamp(aufstehRest.vX, 0, 1e4) : 0;
-        // out of the leap the trunk leaves with the upward speed that carries
-        // it until the forepaws land (a short hop instead of a fall)
-        const flug = pfoten ? (1 - SPRUNG_SCHWUNG_KRAFT) * uhrWerte({ [erst]: 1 }, vx, 0)[erst].period : 0;
-        R.setze({ x: weltX, vx, zh: 0, vzh: -G_PX * flug / 2, zf: 0, vzf: -G_PX * flug / 2, fehler: 0 }); vUhr = vx;
+        // the trunk carries on from the rising pose: height and vertical
+        // speed of hip and shoulder go to the physics (not to a fading
+        // offset); out of the leap it leaves with the upward speed that
+        // carries it until the forepaws land (the hind paws lift at once)
+        const r = aufstehRest, flug = pfoten ? (1 - SPRUNG_SCHWUNG_KRAFT) * uhrWerte({ [erst]: 1 }, vx, 0)[erst].period : 0;
+        const hop = SPRUNG_HUB * G_PX * flug / 2;
+        R.setze({ x: weltX, vx, zh: r ? r.huefte : 0, vzh: (r ? r.vH : 0) - hop, zf: r ? r.schulter : 0, vzf: (r ? r.vS : 0) - hop, fehler: 0 }); vUhr = vx;
+        if (r) { r.huefte = r.schulter = r.vH = r.vS = 0; }
       }
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);

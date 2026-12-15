@@ -170,3 +170,19 @@ Gemessen (Kraft-Rumpf, 1/120 s, je 2 s gleichmäßiger Galopp): 3, 4, 5,5, 6,5 u
 - Zwei setzen das alte Verhalten voraus: Laufen ab 0,81 m/s (Kraft-Rumpf: 2 m/s) und Tempoänderung ≤ 2,5 m/s² je Bild.
 - Drei feste Grenzen stammen vom langsamen Laufen (0,81 m/s): Gelenk springt < 25 bzw. 30 px je Bild, Laufen → Galopp → Laufen ruckt < 10 px/Bild². Das gleichmäßige Laufen mit 2 m/s erreicht selbst Beingelenke 19,7 px/Bild² (Grenze 18) und Haut 12,4 (Grenze 12); der Galopp mit 7 m/s selbst 10,0 (Grenze 10).
 - Drei echte Restfehler, alle beim Absprung aus Sitz/Platz ins Laufen: Vorderpfote ändert ihr Tempo um 13,8 px/Bild (Grenze 3,5), Handwurzel ruckt 53,8 px/Bild², Haut-Punkt 33 bis 33,8 px/Bild². Ursache: Der Absprung übergibt bei etwa 1 m/s mit weit gestreckten Beinen an ein Laufen, das erst ab 2 m/s stimmt.
+
+### K4: Absprung und Testgrenzen (15.12.2026)
+
+Patrick wählte „Absprung zuerst glätten“.
+
+- **Hinterpfoten rollten nach dem Absprung nie mehr ab:** Die Übergabe setzt sie einmal flach ab (`ohneRoll`), der Wert blieb danach für immer. Die Beine hoben im Laufen flach ab, Knie und Sprunggelenk sprangen bis 35 px/Bild². Jetzt gilt das nur für den ersten Schritt (`'sprung'`).
+- **Rumpf übernimmt das Aufstehen:** Höhe und Senkrechttempo von Hüfte und Schulter gehen bei der Übergabe in den Kraft-Rumpf, statt als Versatz auszublenden.
+- **Kurzer Hüpfer:** Die Vorderpfoten landen nach 25 % ihres Schwungs (`SPRUNG_SCHWUNG_KRAFT` 0,75), der Rumpf startet mit 60 % der Aufwärtsgeschwindigkeit, die ihn bis dahin tragen würde (`SPRUNG_HUB`). Im Flug rechnet das Landeziel die Schulterhöhe mit Fall nach g.
+- **Bremsweg der Vorderpfote:** Eine Pfote, die mit Tempo abhebt, landet mindestens Tempo × Schwungzeit / 2 weiter (gleichmäßiges Abbremsen statt Hermite-Knick).
+- **Nachsetzschritt:** Eine flach abhebende Pfote zuckte einen Frame lang mit der Handwurzel (Abroll-Beugung bei u = 0). Behoben, gilt auch kinematisch.
+
+Testgrenzen, die vom alten Laufen (0,81 m/s) stammten, gelten jetzt relativ zum Gang selbst (× 1,1, wie beim Galopp): Gelenksprung je Bild, Ruck von Rumpf, Beinen und Haut bei jedem Befehlswechsel, Laufen → Galopp → Laufen. Tempobereich je Gang aus `sim.bereich()`. Tempoänderung im Kraft-Rumpf gemittelt über 0,3 s (die Stöße lassen das Tempo innerhalb eines Schritts schwanken).
+
+Mit `antrieb: 'kraft'` als Standard scheitern noch 2 von 29 älteren Simulationstests:
+- Absprung aus dem Sitz: Die Vorderpfote ändert ihr Tempo um 7,7 px/Bild (Grenze 3,5). Sie muss in 0,1 s etwa 40 px tief landen, sonst fehlt dem vorderen Rumpfende die Stütze. Länger (0,6 wie kinematisch) fällt der Rumpf an den Anschlag, ein stärkerer Hüpfer hebt die Schulter aus der Reichweite.
+- Laufen (2 m/s) → Passgang: Die Handwurzel ruckt 29,5 px/Bild² (Grenze: Laufen selbst × 1,1 = 21,7). Die Kopplung der Bein-Uhren an den neuen Gang verkürzt den Schwung eines langen Laufschritts. Schwächere Kopplung (0,15–0,25) bricht Gehen, Trab und Galopp.
