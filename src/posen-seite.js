@@ -1,9 +1,9 @@
 /** G4 – Posen-Generator im Browser: Presets, Regler, Lenny-Look, SVG-Download.
  * Reines DOM + SVG, kein PixiJS. Der Kopf ist der Baukasten-Kopf von
  * wuffwerker.de (src/vendor/baukasten, scripts/sync-baukasten.mjs). */
-import { PRESETS, pose, presetSpec, ruteGrad } from './poses/presets.js';
+import { PRESETS, pose, presetSpec, ruteWedel } from './poses/presets.js';
 import { EXPRESSIONS } from './animation/tail.js';
-import { lennyGroup, atemFuer, atemKurve, ruteFuer, ruteVersetzt, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
+import { lennyGroup, atemFuer, atemKurve, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
 import { ablauf } from './poses/timing.js';
 import { poseSvg } from '../scripts/svg.mjs';
 import { lennyKopf, mimiken, lennyBewegung } from './vendor/baukasten/lenny.mjs';
@@ -31,7 +31,7 @@ let name = 'locker';
 let aenderungen = {};
 let anteil = 1;
 let atem = 0;
-let rute = 0; // idle tail swing in degrees, own beat (Patrick 14.12.2026)
+let rute = null; // idle tail angles (degrees) of this frame, own beat (Patrick 14.12.2026)
 const ruhig = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Werte des Presets plus Änderungen, für die Regler. */
@@ -90,7 +90,7 @@ const kopf = dunkel => a => {
 };
 
 function svgText() {
-  const p = pose(name, anteil, rute ? { ...aenderungen, rute: ruteVersetzt(ruteGrad(name, aenderungen), rute) } : aenderungen);
+  const p = pose(name, anteil, rute ? { ...aenderungen, rute } : aenderungen);
   if ($('#pg-skelett').checked) return poseSvg(p, { view: VIEW });
   const dunkel = $('#pg-fell').value === 'dunkel';
   const [vx, vy, vw, vh] = VIEW;
@@ -117,7 +117,7 @@ function zeichne() {
 }
 
 function herunterladen() {
-  const vorher = [atem, rute]; atem = 0; rute = 0;
+  const vorher = [atem, rute]; atem = 0; rute = null;
   const blob = new Blob([svgText()], { type: 'image/svg+xml' });
   [atem, rute] = vorher;
   const a = document.createElement('a');
@@ -165,12 +165,11 @@ function ruhebewegung(t) {
   letztes = t;
   const skelett = $('#pg-skelett').checked, still = ruhig() || skelett;
   const { px, dauer } = atemFuer(name);
-  const r = ruteFuer(name);
+  const w = ruteWedel(name, aenderungen);
   const neuAtem = still || !$('#pg-atmen').checked ? 0 : px * atemKurve(t / 1000 / dauer);
-  const welle = Math.sin(2 * Math.PI * t / 1000 / r.dauer);
-  const neuRute = still || !$('#pg-rute-an').checked ? 0 : welle >= 0 ? r.hoch * welle : r.tief * welle;
+  const neuRute = still || !$('#pg-rute-an').checked ? null : w.bei(t / 1000 / w.dauer % 1);
   const kopfAn = !still && $('#pg-kopf-an').checked;
-  if (neuAtem === atem && neuRute === rute && !kopfAn && $('#pg-stage').dataset.ruhig === '1') return;
+  if (neuAtem === atem && !neuRute && !rute && !kopfAn && $('#pg-stage').dataset.ruhig === '1') return;
   atem = neuAtem; rute = neuRute;
   const stage = $('#pg-stage');
   stage.innerHTML = svgText();
