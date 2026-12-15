@@ -111,14 +111,29 @@ function fkLeg(kind, root, dirs) {
 
 /** Share of a transition after which the forearm starts to swing forward. */
 const FOLGE = .4;
+/** Lowest a bone point may go: its centre stays 3 px (≈ 0.5 cm) above the
+ * floor line, bones never pass through the floor (Patrick 15.12.2026). */
+export const BODEN_Y = ARTBOARD.groundY - 3;
+const tiefster = leg => Math.max(...Object.values(leg).filter(q => q && q.y !== undefined).map(q => q.y));
 function solveLeg(kind, root, spec = {}, bindPaw, s) {
   if (spec.winkel) {
     // Fold, do not stretch (Patrick 14.12.2026: lying down looked like a
     // rubber band): the foreleg bends at the elbow first, the forearm and
-    // paw swing forward later.
-    const spaet = kind === 'front' ? [0, 0, FOLGE, FOLGE, FOLGE] : [];
-    const dirs = BIND_DIRS[kind].map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, spaet[i] ? smooth((s - spaet[i]) / (1 - spaet[i])) : s));
-    return fkLeg(kind, root, dirs);
+    // paw swing forward later. If the later segments would then pass
+    // through the floor, they swing earlier, just as far as needed.
+    const spaet = kind === 'front' ? [0, 0, FOLGE, FOLGE, FOLGE] : [0, 0, 0, 0];
+    const at = q => fkLeg(kind, root, BIND_DIRS[kind].map((b, i) => lerpAngle(b, spec.winkel[i] ?? b, i === 0 ? s : Math.max(q, spaet[i] ? smooth((s - spaet[i]) / (1 - spaet[i])) : s))));
+    let leg = at(0);
+    if (tiefster(leg) > BODEN_Y) {
+      let best = leg;
+      for (let q = .02; q <= 1.0001; q += .02) {
+        const l = at(q);
+        if (tiefster(l) < tiefster(best)) best = l;
+        if (tiefster(l) <= BODEN_Y) { best = l; break; }
+      }
+      leg = best;
+    }
+    return leg;
   }
   let target = { ...bindPaw };
   if (spec.pfote) target = { x: bindPaw.x + spec.pfote[0] * s, y: bindPaw.y + spec.pfote[1] * s };

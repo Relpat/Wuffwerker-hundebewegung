@@ -67,7 +67,7 @@ export const PRESETS = Object.freeze({
     kopf: { hals: -6, kopf: 6 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
-      vorn: { winkel: [62, 140, 2, 8, 12] },
+      vorn: { winkel: [62, 140, -1, 4, 8] },
       hinten: { vorPivot: 80, y: 470 },
     },
     // `teile`: amount of rear and front on their own clock (folge)
@@ -136,12 +136,12 @@ export const PRESETS = Object.freeze({
     // gelenke.js): the pelvis tips a little, the legs slope to the floor.
     // no `folge` yet: rear first would swing the stretched hind legs through
     // the floor; needs two stages (down, then stretch back), see docs/16
-    rumpf: { vorn: -150, hinten: -170, becken: 8, schulterblatt: [-10, 32] },
+    rumpf: { vorn: -142, hinten: -165, becken: 8, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
     rute: [18, 28, 30, 12, 4, 2],
     beine: {
-      vorn: { winkel: [30, 50, 0, 0, 6] },
-      hinten: { winkel: [150, 172, 166, 176] },
+      vorn: { winkel: [30, 50, 0, 0, 2] },
+      hinten: { winkel: [150, 172, 167, 180] },
     },
     korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1]]), ...relax(teile.vorn, [R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(teile.hinten)],
     darstellung: { mimik: 'schlafen', beinVorKopf: true },

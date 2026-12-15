@@ -6,6 +6,7 @@ import { generatePose } from '../src/poses/generator.js';
 import { poseAt, GAITS } from '../src/animation/gaits.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 import { PX_PER_CM } from '../src/skeleton/measures.js';
+import { ARTBOARD } from '../src/geometry/contour.js';
 
 const stand = () => pose('locker', 0).joints;
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a.toFixed(1)} statt ${b}`);
@@ -96,4 +97,13 @@ test('front paw in the gait: no flick, sticks to the ground in stance', () => {
 test('gaits stay inside the limits', () => {
   for (const g of ['walk', 'trot', 'run', 'pace']) for (let t = 0; t < 2; t += .05)
     assert.deepEqual(pruefeGelenke(poseAt(g, t).joints), [], `${g} t=${t.toFixed(2)}`);
+});
+
+test('no bone passes through the floor, in any preset at any step', () => {
+  const floor = ARTBOARD.groundY;
+  for (const name of Object.keys(PRESETS)) for (let s = 0; s <= 50; s++) {
+    const j = pose(name, s / 50).joints;
+    for (const [k, q] of Object.entries(j)) if (!k.startsWith('tail') && q.y !== undefined)
+      assert.ok(q.y < floor, `${name} ${s / 50}: ${k} ${(q.y - floor).toFixed(1)} px unter dem Boden`);
+  }
 });

@@ -58,6 +58,14 @@ Bewegungen haben eine Vorbewegung. Nie alles gleichzeitig.
 - Spielverbeugung: vorn zuerst.
 - Schlafen: noch ohne Reihenfolge. Hinten zuerst würde die gestreckten Hinterbeine durch den Boden schwingen. Braucht zwei Stufen (erst Platz, dann Beine nach hinten strecken).
 
+### Boden (Patrick 15.12.2026: „Knochen gehen durch den Boden“)
+
+Kein Knochen darf unter den Boden. Vorher gingen die Vorderbeine bei Platz, Spielverbeugung und Schlafen im Übergang bis 11–14 cm durch den Boden (auch auf main).
+
+- `BODEN_Y = groundY − 3` (generator.js). Liegt ein Bein mit festen Winkeln (`winkel`) tiefer, beugen sich zuerst die unteren Glieder (Handwurzel, Zehen) früher, bis das Bein über dem Boden bleibt. Die Endpose ändert sich dadurch nicht.
+- Endwinkel angepasst: Platz vorn [62,140,−1,4,8], Schlafen vorn [30,50,0,0,2], hinten [150,172,167,180], Rumpf vorn −142 / hinten −165.
+- Test: alle Presets in 51 Schritten, kein Gelenkpunkt unter der Bodenlinie.
+
 ### Gang
 
 - Pfote in vier Phasen: klebt im Stand am Boden, rollt ab (Zehen zuletzt, `ROLL` 12 % des Zyklus), hängt im Schwung locker (Handwurzel faltet bis kurz vor Mitte, öffnet bis 88 %), setzt mit Bodentempo auf. Tempo ist an allen Phasengrenzen stetig.
