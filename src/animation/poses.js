@@ -30,7 +30,7 @@ export const SIT = Object.freeze({
   frontPawBack: -50,      // forepaws in front (negative = forward), elbows ≈ 125°
   // tail joints (root … tail5): first down to the floor, then along it
   tailAngles: Object.freeze([21, 35, 41, 17, 7, 6].map(d => d * DEG)),
-  pawAhead: 70,           // hind paw (MTP) in front of the hip, hock on the floor
+  pawAhead: 105,          // hind paw (MTP) in front of the hip, hock on the floor; the knee stays ≥ 42° (gelenke.js, 15.12.2026; was 70 → knee 27°)
   pawY: 470,              // pad height, as in the stand
   cervical: -.16,         // neck a bit more upright
   cranium: .10,           // nose level again
@@ -67,7 +67,7 @@ export function sitPose(amount = 1, { farBind: FAR_BIND = DEFAULT_FAR_BIND, para
   const fold = smooth((amount - .2) / .5);
   const h = CONTOUR_REGIONS.hind[0];
   const e = CONTOUR_REGIONS.front[1]; // point of the elbow
-  const settle = smooth(amount / .6);
+  const settle = smooth(amount / .45);
   const f = CONTOUR_REGIONS.front[0]; // front of the upper arm
   const st = joints.sternum;
   const correctives = [

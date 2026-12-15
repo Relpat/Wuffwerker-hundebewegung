@@ -61,9 +61,9 @@ test('preview strides are reachable, keep bone lengths and never push paws or to
   }
 });
 
-test('leg sweep around scapula and hip covers the longest preview stance', () => {
+test('leg sweep around scapula and hip covers the longest stance', () => {
   const f = reach('front'), h = reach('hind');
-  const stance = Math.max(...Object.values(PREVIEW_GAITS).map(g => g.stride * g.stance));
+  const stance = Math.max(...Object.values(GAITS).map(g => g.stride * g.stance));
   assert.ok(f.back + f.forward >= stance, JSON.stringify(f));
   assert.ok(h.back + h.forward >= stance, JSON.stringify(h));
 });

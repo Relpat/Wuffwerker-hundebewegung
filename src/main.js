@@ -1,7 +1,6 @@
 import { Application } from 'pixi.js';
 import { createScene } from './render/scene.js';
 import { GAITS, poseAt } from './animation/gaits.js';
-import { PREVIEW_GAITS } from './animation/preview.js';
 import { sitPose } from './animation/poses.js';
 import './style.css';
 
@@ -15,7 +14,6 @@ const bodyToggle=document.querySelector('#body-toggle');
 const headToggle=document.querySelector('#head-toggle');
 const tailToggle=document.querySelector('#tail-toggle');
 const tailExpression=document.querySelector('#tail-expression');
-const previewToggle=document.querySelector('#preview-toggle');
 const gaitButtons=[...document.querySelectorAll('[data-gait]')];
 const pauseButton=document.querySelector('#pause');
 const speed=document.querySelector('#speed');
@@ -36,7 +34,7 @@ async function start() {
   app.stage.addChild(scene.root);
   // Sitz: hinsetzen in 1,2 s (bei reduzierter Bewegung sofort).
   const sitAmount=()=>reducedMotion?1:Math.min(1,playTime/1.2);
-  const draw=()=>{scene.setPose(mode==='sit'?sitPose(sitAmount()):poseAt(mode,playTime,{bodyMotion:bodyToggle.checked,headMotion:headToggle.checked,tailMotion:tailToggle.checked,tailExpression:tailExpression.value,gait:previewToggle.checked?PREVIEW_GAITS[mode]:null}));app.render();};
+  const draw=()=>{scene.setPose(mode==='sit'?sitPose(sitAmount()):poseAt(mode,playTime,{bodyMotion:bodyToggle.checked,headMotion:headToggle.checked,tailMotion:tailToggle.checked,tailExpression:tailExpression.value}));app.render();};
   const resizeObserver=new ResizeObserver(()=>{
     app.renderer.resize(stage.clientWidth,stage.clientHeight);
     scene.fit(app.screen.width,app.screen.height);
@@ -65,7 +63,6 @@ async function start() {
   farToggle.addEventListener('change',()=>{scene.farLegs.visible=farToggle.checked;draw();});
   toggle.addEventListener('change',()=>{scene.skeleton.visible=toggle.checked;draw();});
   bodyToggle.addEventListener('change',()=>{syncControls();draw();});
-  previewToggle.addEventListener('change',()=>{if(previewToggle.checked){toggle.checked=true;scene.skeleton.visible=true;}draw();});
   for (const control of [headToggle,tailToggle,tailExpression]) control.addEventListener('change',()=>{syncControls();draw();});
   let last=0,raf=0;
   const tick=(now)=>{
