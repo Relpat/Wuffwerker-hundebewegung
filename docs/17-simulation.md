@@ -96,6 +96,12 @@ Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
 - „Gangart automatisch“ (`sim.fahrt(mps)`) wählt die Gangart mit Hysterese: hoch bei Gehen 1,3 / Trab 2,4, runter 0,15 bzw. 0,2 m/s darunter, unter 0,25 m/s stehen.
 - `zehenUeberBoden` dreht eine Zehe, die unter den Boden geriete, um den Ballen nach oben.
 
+## Allee im Hintergrund
+
+- Patrick: Ohne Hintergrund fehlt jeder Bezug, wie schnell Lenny läuft.
+- Bäume stehen alle 1,2 m in der Welt (`ALLEE_M`). Sie stehen weiter hinten und ziehen deshalb mit 55 % von Lennys Tempo vorbei (`TIEFE`, Parallaxe).
+- Form bewusst einfach: Stamm plus Kreise als Krone, leicht ungleich je Baum (fester Zufall nach Baumnummer).
+
 ## Galopp mit Flugphasen (15.12.2026)
 
 Patrick: „das mit dem Galopp machen wir dann auch und den Flugphasen“. Code: `src/animation/galopp.js`, eingebunden in `simulation.js`.

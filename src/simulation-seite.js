@@ -38,6 +38,7 @@ function status(w) {
 function boden(weltX) {
   const [vx, vy, vw, vh] = VIEW;
   let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/><rect x="${vx}" y="${BODEN - 1}" width="${vw}" height="${vy + vh - BODEN + 1}" fill="#EFE5D5"/>`;
+  s += allee(weltX);
   // ground marks fixed in the world: they show how far Lenny travels
   // uneven spacing: at gallop speed (≈ 80 px per frame) even marks would
   // seem to stand still or run backwards (stroboscope)
@@ -45,6 +46,33 @@ function boden(weltX) {
   for (let k = Math.floor((vx + weltX) / ABSTAND) - 1; k * ABSTAND < vx + vw + weltX + ABSTAND; k++) {
     const px = (k * ABSTAND + versatz(k) - weltX).toFixed(1);
     s += `<rect x="${px}" y="${BODEN + 14}" width="22" height="3" rx="1.5" fill="#D6C5AA"/>`;
+  }
+  return s;
+}
+
+/** Avenue behind the path: trees every ALLEE_M metres in the world. They sit
+ * further back, so they pass at TIEFE of Lenny's speed (parallax) and
+ * are drawn smaller. Simple, slightly uneven shapes on purpose. */
+const ALLEE_M = 1.2, TIEFE = .55, PX_M = 278 / .45, BAUM_FUSS = BODEN - 22;
+const zufall = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+function baum(i, x) {
+  const h = 320 + zufall(i, 1) * 40, neig = (zufall(i, 2) - .5) * 10, krone = 70 + zufall(i, 3) * 20;
+  const top = BAUM_FUSS - h, kx = x + neig;
+  let s = `<path d="M${(x - 9).toFixed(1)} ${BAUM_FUSS} L${(kx - 5).toFixed(1)} ${(top + krone).toFixed(1)} L${(kx + 6).toFixed(1)} ${(top + krone).toFixed(1)} L${(x + 10).toFixed(1)} ${BAUM_FUSS} Z" fill="#BFA98A"/>`;
+  for (let k = 0; k < 6; k++) {
+    const a = k / 6 * Math.PI * 2 + zufall(i, 4), r = krone * (.45 + zufall(i, 5 + k) * .25);
+    s += `<circle cx="${(kx + Math.cos(a) * krone * .5).toFixed(1)}" cy="${(top + krone * .6 + Math.sin(a) * krone * .4).toFixed(1)}" r="${r.toFixed(1)}" fill="${k % 2 ? '#D5DDB6' : '#C8D2A6'}"/>`;
+  }
+  return s + `<circle cx="${kx.toFixed(1)}" cy="${(top + krone * .6).toFixed(1)}" r="${(krone * .55).toFixed(1)}" fill="#CFD8AE"/>`;
+}
+function allee(weltX) {
+  const [vx, , vw] = VIEW, abstand = ALLEE_M * PX_M * TIEFE;
+  // tree i stands at world i·ALLEE_M; seen through the parallax it moves at TIEFE of the camera
+  const ab = weltX * TIEFE, erster = Math.floor((ab - vw) / abstand);
+  let s = `<rect x="${vx}" y="${BAUM_FUSS - 6}" width="${vw}" height="${BODEN - BAUM_FUSS + 6}" fill="#F3EBDD"/>`;
+  for (let i = erster; i * abstand < ab + vw * 1.5; i++) {
+    const x = vx + i * abstand - ab + vw * .25;
+    if (x > vx - 80 && x < vx + vw + 80) s += baum(i, x);
   }
   return s;
 }
