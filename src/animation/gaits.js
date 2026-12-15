@@ -131,28 +131,32 @@ const LIMB_NAMES = {
 const far = name => 'far'+name[0].toUpperCase()+name.slice(1);
 const P = xy => ({x:xy[0],y:xy[1]});
 
-function placeLimbs(joints, gait, paths, FAR_BIND) {
+export function placeLimbs(joints, gait, paths, FAR_BIND = DEFAULT_FAR_BIND) {
   // Stance centre: by default the bind paw; with `gait.center` the paw sweeps
   // around a point at that horizontal offset from its own pivot (scapula/hip).
   const front = path => {
-    const cMax = gait.carpalFlex || 0;
-    const c = path.u === 0 ? ROLL_FLEX*path.b : swingFlex(path.u, cMax, ROLL_FLEX);
+    const cMax = path.cMax ?? (gait.carpalFlex || 0);
+    // `path.rollStart` (simulation.js): share of the roll-off the swing starts
+    // from (0 for the straight squaring-up steps after a stop).
+    const ra = path.rollStart ?? 1;
+    const c = path.u === 0 ? ROLL_FLEX*path.b : swingFlex(path.u, cMax, ROLL_FLEX*ra);
     // toes: planted during roll-off, pulled off the floor last, then they
     // hang loose (point down) in the swing and lie flat again at touchdown
-    const toeRel = path.u === 0 ? 0 : (ROLL_MAX/DEG - ROLL_FLEX)*(1 - smooth(path.u/.4)) + 12*Math.sin(Math.PI*Math.min(1, path.u/.88));
+    const toeRel = path.u === 0 ? 0 : ra*(ROLL_MAX/DEG - ROLL_FLEX)*(1 - smooth(path.u/.4)) + 12*Math.sin(Math.PI*Math.min(1, path.u/.88));
     const toeDir = path.u === 0 ? FRONT.toeAngle + path.roll
       : haengend(FRONT.toeAngle + (c + toeRel)*DEG, path.u);
     return { carpalFlex: c*DEG, toeFlex: toeRel*DEG, toeDir };
   };
+  // `path.ax` (simulation.js): the pad x is given directly in the body frame.
   const target = (paw, pivot, offset, path) => ({
-    x: (gait.center ? pivot[0] + offset : paw[0]) + path.x, y: paw[1] + path.y });
+    x: path.ax ?? (gait.center ? pivot[0] + offset : paw[0]) + path.x, y: paw[1] + path.y });
   const c = gait.center || { front: 0, hind: 0 };
   // Hind: the pantograph folds stifle and hock by itself; a smaller lift
   // keeps them in their range. Roll-off and toe curl come from toeFlex, the
   // pad height from the path (toeDrop of solveHind adds nothing at flex ≤ roll).
   const hind = (paw, pivot, offset, path) => {
     const t = target(paw, pivot, offset, path);
-    const curl0 = path.u === 0 ? path.roll : ROLL_MAX*(1 - smooth(path.u)) + 10*DEG*Math.sin(Math.PI*path.u);
+    const curl0 = path.u === 0 ? path.roll : (path.rollStart ?? 1)*ROLL_MAX*(1 - smooth(path.u)) + 10*DEG*Math.sin(Math.PI*path.u);
     const curl = path.u === 0 ? curl0 : haengend(HIND.toeAngle + curl0, path.u) - HIND.toeAngle;
     // solveHind lifts the pad by toeDrop(curl); take that back out so the pad follows the path
     const drop = HIND.toe*Math.max(0, Math.sin(HIND.toeAngle + curl) - Math.sin(HIND.toeAngle));
@@ -184,6 +188,19 @@ function placeLimbs(joints, gait, paths, FAR_BIND) {
   return error;
 }
 
+/** Joint limits plus the outline fix for a stretched hip; returns the
+ * correctives for contourAt (shared by poseAt and simulation.js). */
+export function gangAbschluss(joints) {
+  // Joints never leave their anatomical range (gelenke.js).
+  begrenzeGelenke(joints);
+  // Hip stretched back (end of stance): keep the back of the thigh and the
+  // underside of the tail root straight, so the outline cannot fold over the
+  // buttock (same fix as the sploot in presets.js).
+  const streck = smooth((gelenkWinkel(joints, 'huefte') - 105) / 15);
+  return streck > 0 ? [CONTOUR_REGIONS.hind[1], CONTOUR_REGIONS.tailUnder[0]]
+    .map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: streck })) : undefined;
+}
+
 /** Four driven limbs on the A1 pantograph skeleton, hanging from the
  * whole-body rig: the trunk (spine, neck, head, pelvis, tail) is posed by
  * forward kinematics, the scapula and hip pivots ride on it.
@@ -199,14 +216,7 @@ export function poseAt(mode = 'stand', time = 0, { bodyMotion = true, headMotion
   const joints = posedTrunk(trunk, FAR_BIND);
   const paths=Object.fromEntries(Object.entries(gait.offsets).map(([key,offset])=>[key,pawPath(time,gait,offset,key.startsWith('front')?{toe:FRONT.toe,toeAngle:FRONT.toeAngle}:{toe:HIND.toe,toeAngle:HIND.toeAngle,lift:gait.lift*HIND_HUB,frueh:HIND_FRUEH})]));
   const targetError = placeLimbs(joints, gait, paths, FAR_BIND);
-  // Joints never leave their anatomical range (gelenke.js).
-  begrenzeGelenke(joints);
-  // Hip stretched back (end of stance): keep the back of the thigh and the
-  // underside of the tail root straight, so the outline cannot fold over the
-  // buttock (same fix as the sploot in presets.js).
-  const streck = smooth((gelenkWinkel(joints, 'huefte') - 105) / 15);
-  const correctives = streck > 0 ? [CONTOUR_REGIONS.hind[1], CONTOUR_REGIONS.tailUnder[0]]
-    .map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: streck })) : undefined;
+  const correctives = gangAbschluss(joints);
   const support = {front:paths.frontNear.support,hind:paths.hindNear.support,
     frontFar:paths.frontFar.support,hindFar:paths.hindFar.support};
   return {mode,time,joints,trunk,body,head,tail,support,targetError,farBind:FAR_BIND,correctives};

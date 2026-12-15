@@ -7,6 +7,8 @@
  */
 import { FRONT, HIND } from '../skeleton/limbs.js';
 import { FAR_BIND } from '../skeleton/stand.js';
+import { contourAt } from './animated-contour.js';
+import { CONTOUR_REGIONS } from './contour.js';
 const bindAngle=(B,from,to)=>Math.atan2(B[to][1]-B[from][1],B[to][0]-B[from][0]);
 // Heel/carpal pad follow the metapodium, measured against the far bind pose.
 const add=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -65,7 +67,36 @@ export function hindOutline(hip,stifle,hock,paw,toeJoint,HIND_HEEL) {
     ['Z'],
   ];
 }
+/** Far legs with the near legs' own skin (Patrick 15.12.2026: the far hind
+ * leg looked wrong): the body outline is skinned once more with the far
+ * leg joints in place of the near ones and the leg part is cut out; the
+ * straight closing line runs through the body and stays hidden behind it.
+ * Knee, hock and paw bend exactly like the near leg (the simple tube outline
+ * crossed itself at a bent knee and ended in a hook). Same width as the near
+ * leg (Patrick: "so aussehen und funktionieren wie die vorderen Beine"). */
+const NAMEN = {
+  hind: { hip: 'farHip', stifle: 'farStifle', hock: 'farHock', hindPaw: 'farHindPaw', hindToe: 'farHindToe' },
+  front: { scapula: 'farScapula', shoulder: 'farShoulder', elbow: 'farElbow', carpus: 'farCarpus', frontPaw: 'farFrontPaw', frontToe: 'farFrontToe' },
+};
+export function gehaeutet(pose, bein) {
+  const J = { ...pose.joints };
+  for (const [n, f] of Object.entries(NAMEN[bein])) if (pose.joints[f]) J[n] = pose.joints[f];
+  const c = contourAt({ ...pose, mode: pose.mode === 'stand' ? 'fern' : pose.mode, joints: J });
+  const [a, b] = CONTOUR_REGIONS[bein];
+  const start = c[a - 1];
+  return [['M', start[start.length - 2], start[start.length - 1]], ...c.slice(a, b + 1).map(x => [...x]), ['Z']];
+}
+export const FERN_ART = { gehaeutet: true };
+
 export function farContours(pose) {
+  // only the moving simulation for now: the still poses (website pictures)
+  // keep their far legs until Patrick has seen the new ones
+  if (FERN_ART.gehaeutet && pose.welt && pose.joints.farHip) return { hind: gehaeutet(pose, 'hind'), front: gehaeutet(pose, 'front') };
+  return farRoehren(pose);
+}
+
+/** The old tube outlines of the far legs (kept for comparison). */
+export function farRoehren(pose) {
   const j=pose.joints, B=pose.farBind||FAR_BIND;
   return {
     hind:hindOutline(j.farHip,j.farStifle,j.farHock,j.farHindPaw,j.farHindToe,bindAngle(B,'farHindPaw','farHock')),

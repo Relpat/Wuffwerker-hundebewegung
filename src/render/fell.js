@@ -20,6 +20,7 @@ import { flaeche } from './formen.js';
 
 const r1 = v => Math.round(v * 10) / 10;
 const STEPS = 12;
+const SOHLE = 4;
 /** Deterministic 0…1 per curl (same curl, same value in every frame). */
 const zufall = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -108,13 +109,17 @@ export function straffen(anker, sign, { runden = 6, grenze = .2 } = {}) {
 
 /** Coat outline as SVG path data. `layout` from fellLayout (same command
  * structure as `cmds`). Curls bulge outwards in either winding direction. */
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
 export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6], boden } = {}) {
   const segs = segments(cmds);
   // anchors: [point, isCurlStart] – flat segments contribute their corners only
   let anker = [];
   segs.forEach((s, i) => {
     const n = layout[i] ?? 1;
-    if (!n) { anker.push({ p: s.pts[0], flach: true }); return; }
+    // a sole follows its own curve (rounded at heel and toes, Patrick
+    // 15.12.2026: "wie Hufen"), so it gets a few points instead of a chord
+    if (!n) { for (let k = 0; k < SOHLE; k++) anker.push({ p: at(s, k / SOHLE), flach: true }); return; }
     for (let k = 0; k < n; k++) anker.push({ p: at(s, k / n), flach: false, id: s.index * 31 + k });
   });
   // Lying on the floor: no curls below the floor, the coat lies flat on it.
@@ -130,7 +135,16 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6], 
     const a = anker[i], b = anker[(i + 1) % anker.length];
     const dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, len = Math.hypot(dx, dy);
     // (very short curls stay arcs too, so frames keep the same commands)
-    if (a.flach) { d += `L${r1(b.p.x)} ${r1(b.p.y)}`; continue; }
+    // Flat segments are the soles. On the floor they stay straight; a lifted
+    // paw gets a rounded sole (Patrick 15.12.2026: lifted hind paws looked
+    // flat and angular). Always an arc, so frames keep the same commands.
+    if (a.flach) {
+      const hoch = Number.isFinite(boden) ? boden - Math.max(a.p.y, b.p.y) : 0;
+      const sag = Math.min(len * .25, 5) * clamp01((hoch - 1) / 10);
+      const r = sag > .05 ? Math.min(len * 50, (len * len / 4 + sag * sag) / (2 * sag)) : len * 50;
+      d += `A${r1(r)} ${r1(r)} 0 0 ${sign > 0 ? 1 : 0} ${r1(b.p.x)} ${r1(b.p.y)}`;
+      continue;
+    }
     // On the floor: the curl would bulge into the ground, so it lies flat
     // (still an arc, nearly straight, so the path keeps its commands).
     const unten = -dx / len * sign > .5; // outward normal points down

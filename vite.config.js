@@ -17,7 +17,8 @@ try {
 } catch { /* no git: leave the PR out */ }
 process.env.VITE_STAND = `Stand ${zeit} Uhr${pr ? ` · PR #${pr}` : ''}${commit ? ` · ${commit}` : ' · lokal'}`;
 
-// Two pages: the motion study (index) and the pose generator (posen, stage G4).
+// Pages: the motion study (index), the pose generator (posen, stage G4) and
+// the simulation (S1/S2: connected movement).
 export default defineConfig({
   base: process.env.GITHUB_PAGES === 'true'
     ? '/Wuffwerker-hundebewegung/'
@@ -27,6 +28,7 @@ export default defineConfig({
       input: {
         index: resolve(import.meta.dirname, 'index.html'),
         posen: resolve(import.meta.dirname, 'posen.html'),
+        simulation: resolve(import.meta.dirname, 'simulation.html'),
       },
     },
   },

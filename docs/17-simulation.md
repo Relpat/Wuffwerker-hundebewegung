@@ -1,0 +1,84 @@
+# 17 – Simulation: Bewegungen verbinden (S1–S2)
+
+Stand 15.12.2026. Code: `src/animation/simulation.js`, Seite `simulation.html` (`src/simulation-seite.js`), Tests `tests/simulation.test.js`.
+
+## Ziel
+
+Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf führt die laufende Bewegung flüssig in die neue über, z. B. Trab → Gehen → Stehen. Später auch in Sitz, Platz und Pfote geben.
+
+## Was neu ist
+
+- **Welt statt Laufband.** Die Gangarten in `gaits.js` laufen auf der Stelle. Die Simulation bewegt den Hund durch eine Welt. Eine Pfote am Boden bleibt in der Welt stehen, bis sie angehoben wird (Regel „Pfoten kleben“).
+- **Schwung in Weltkoordinaten.** Ein Schritt beginnt, wo die Pfote abgehoben hat, und endet um die halbe Schrittlänge vor der Standmitte, dort, wo der Körper bei der Landung sein wird. Bei gleichem Tempo ist das genau die Bahn von `pawPath`.
+- **Gangwechsel.** Alle Werte einer Gangart (Takt, Stützanteil, Hub, Phasenversatz, Standmitte, Rumpf, Kopf, Rute) werden über etwa 1,5 Schrittzyklen gemischt. Jedes Bein hat eine eigene Uhr. Sie wird nur in der Schwungphase um höchstens 40 % schneller oder langsamer, bis die Beinfolge der neuen Gangart stimmt. Ein Bein springt nie in seinem Zyklus.
+- **Anhalten.** Das Tempo fällt in 1,6 s auf null. Schrittlänge = Tempo × Takt, also werden die Schritte von selbst kürzer. Steht eine Pfote danach mehr als 8 px (1,3 cm) neben ihrem Standplatz, setzt Lenny sie mit einem kleinen, geraden Schritt nach.
+- **Anlaufen.** Aus dem Stand verlassen die Beine den Boden nacheinander in der Reihenfolge der Gangart, das Tempo steigt in 1 s.
+- **Kurze Schritte heben weniger.** Hub und Handwurzel-Beugung wachsen mit der Schrittlänge (mindestens 40 %).
+
+## Prüfungen (`tests/simulation.test.js`)
+
+- Eine stehende Pfote bewegt sich in der Welt nicht.
+- Eine schwingende Pfote bewegt sich nur nach vorn (außer beim Nachsetzen).
+- IK-Fehler < 4 px, alle Gelenke in ihren Grenzen, nichts unter dem Boden.
+- Kein Gelenk springt mehr als 25 px zwischen zwei Bildern (60 Bilder/s), auch beim Wechsel.
+- Aus jeder Gangart: nach 5 s steht Lenny, alle Pfoten auf ihrem Platz, 1 bis 5 immer kürzere Schritte je Bein.
+
+## Grenzen
+
+- Nur Gangarten und Stehen. Sitz, Platz und Pfote aus der Bewegung kommen in Stufe S3.
+- Das Tempo der Gangarten ist das der Studie (Gehen 31 cm/s, Trab 69 cm/s). Echte Hunde gehen schneller; das ist noch nicht kalibriert.
+- Galopp fehlt weiterhin.
+
+## Nachträge 15.12.2026
+
+- Kopf: Bei Trab, Laufen und Passgang schaut Lenny nach vorn (Seitenprofil, `lennyKopf({ blick: 1 })`), bei Stehen und Gehen zum Leser. Die Drehung folgt der Gangmischung.
+- Passgang leicht versetzt: das Hinterbein setzt 5 % des Zyklus vor dem Vorderbein derselben Seite auf (`PASS_VERSATZ`, nur in der Simulation; `gaits.js` behält v7.5.1).
+- Anlaufen in der Phasenfolge der Gangart, kein Flug beim Start in den Passgang.
+- Angehobene Pfoten haben eine runde Sohle (`fell.js`).
+
+## S3: Sitz, Platz, Pfote (15.12.2026)
+
+- Knöpfe Sitz, Platz, Pfote. Aus einer Gangart bremst Lenny erst ab. Dabei senkt sich die Hüfte schon um 9 px (`VORSITZ`). Der Übergang Stand → Pose startet an der Stelle, an der die Pose die Hüfte genauso tief hat (`startUhr`), also ohne Sprung.
+- Stand ↔ Pose: die Presets (`pose(name, ablauf(t))`, rückwärts `zurueck(t)`), mit allen Regeln dort (Platz hinten zuerst, Pfote erst Sitz).
+- Pose ↔ Pose direkt (`src/animation/posenfolge.js`, `verbinde`): Sitz → Platz: das Hinterteil bleibt, die Vorderpfoten laufen nacheinander vor, die Brust geht danach runter. Sitz → Pfote: nur die nahe Vorderpfote hebt sich. Platz ↔ Pfote geht über Sitz.
+- Knochen werden Winkel für Winkel gemischt (keine Längenänderung), klebende Pfoten per IK auf ihrem Platz, Gelenke an ihren Grenzen gehalten.
+- Pose → Gangart ohne Zwischenstand: der Gang übernimmt, sobald beim Aufstehen alle vier Pfoten auf ihrem Platz stehen (`aufsprung`, ±2 px), nicht erst am Ende. Der Rest des Aufrichtens läuft mit derselben Geschwindigkeit weiter und klingt aus (Hermite, `aufstehRest`). Der Körper behält sein Vorwärtstempo (Gang startet mit passendem Anteil). Was sonst noch abweicht (Neigung, Beinwinkel), blendet in 0,25 s aus (`KORR_ZEIT`). Kopf, Hals und Rute blenden aus der weiterlaufenden Rückwärts-Pose über (`mischeZweige`).
+  Vorher stand Lenny nach dem Aufrichten 0,25–0,4 s still, weil die Pose fertig war, bevor der Gang begann (Patrick: „immer noch ein Haken“). Test: ab der ersten Bewegung kein Bild ohne Bewegung, kein Ruck über 5 px/Bild.
+- Aufstehen aus dem Sitz in eine Gangart (`AUFBRUCH`, Patrick 15.12.2026: „Hinterbeine kleben fest … Vorderpfoten gehen los … Schub“): die Hinterpfoten bleiben stehen, der Körper wird über sie nach vorn geschoben, die Vorderpfoten machen nacheinander den ersten Schritt (`verbinde` mit `kleben` und `anlauf`: Rumpf kommt mit Tempo an). Platz nutzt noch das Preset rückwärts (die liegenden Unterarme passen nicht zur IK, die Pfote hob ab).
+- Aus Sitz oder Platz ins Laufen ist ein Absprung (`ABSPRUNG`, `SPRUNG_WEG`, Patrick 15.12.2026: „hinten abgestoßen, die Vorderpfoten strecken sich, wie ein Sprung nach vorne, dann fängt das Laufen an“): die Hinterpfoten bleiben stehen, die Hinterbeine drücken durch, der Rumpf steigt im Bogen (`bogen` 28 px, sonst schließt das Knie unter seine Grenze) und wird lang, die Vorderbeine strecken sich vom Boden nach vorn. Bei 96 % übernimmt der Lauf: Vorderpfoten sind im Schwung und landen vorn, Hinterpfoten rollen ab und folgen.
+- Körperwelle (`KOERPER_WELLE`, Patrick 15.12.2026: „nicht steif wie eine Puppe“): beim Aufstehen und Absprung bekommen Lende, Becken, Rücken, Hals, Kopf und Rute je eine eigene Zusatzdrehung in eigenem Zeitfenster (Rücken rundet sich beim Sammeln, streckt sich im Schub, Hals taucht ein, Rute schwingt nach). Aus dem Platz lösen sich die Vorderbeine sofort vom Boden und greifen weiter nach vorn (eigene Uhr je Bein).
+- Federschicht (`src/animation/federn.js`, Patrick 15.12.2026: Rute, Hals, Kopf): jeder Punkt von Rute und Hals ist eine kleine Masse in der Welt, mit gedämpfter Feder an die Stelle gezogen, an die die Bewegung ihn setzt. Dämpfung gegen das Eigentempo des Ziels: gleichmäßige Bewegung = keine Verzögerung, nur Tempowechsel lassen nachschwingen. Knochenlängen bleiben, Abweichung je Knochen begrenzt (Rute 35°, Hals 14°). Der Kopf folgt dem letzten Halsknochen. Ohren: ein Winkel aus der Beschleunigung des Kopfes (`ohrSchwung` in lennyKopf, ±22°). Beine und Wirbelsäule federn nicht (Pfoten kleben, Muskeln halten). `simulation({ federn: false })` = ohne.
+- Übergänge ohne Ruck (Patrick 15.12.2026: „jede Bewegung muss von irgendwo aus starten“): `src/animation/glaetten.js` beobachtet Rumpf, Hals, Kopf und Rute in der Welt. Beschleunigt ein Gelenk stärker als ein Muskel kann (`RUCK_MAX` 30 000 px/s²), läuft die Darstellung mit Lage UND Tempo weiter und holt die Bewegung über eine Hermite-Kurve ein (Dauer aus der Lücke bei 12 000 px/s²). Beine hängen am Becken bzw. Schulterblatt, stehende Pfoten bleiben. Beim Übergang Pose → Gang trägt auch die Korrektur der Gelenke (`korr`) das Tempo der Pose weiter; die Vorderpfoten starten ihren Schwung aus dem Absprung mit ihrem Tempo (Hermite in der Schwungbahn). Test: alle 56 Befehlswechsel, Rumpf/Hals/Kopf/Rute < 8 px/Bild². Beine: ein Vorderbein im Schwung streckt die Handwurzel, wenn das Ziel weit weg ist, und kein Schwungziel liegt jenseits der Reichweite (`REICHWEITE` 292/247 px; vorher sprang die Handwurzel bei Lauf → Gehen um 20 px). Nach dem Absprung heben die Hinterpfoten ohne Abrollen ab. Offen: Abheben der Hinterpfoten nach dem Absprung (≈ 16 px/Bild², gleichmäßiger Lauf ≈ 7), Trab → Gehen und Pfote → Stehen Sprunggelenk (≈ 11).
+- Kamera folgt dem Widerrist in der Welt; der Rahmen einer Pose darf springen, das Bild nicht.
+
+Grenzen: die Rutenspitze liegt im Preset Platz unter der Bodenlinie, und eine Hinterpfote rutscht beim Platz aus dem Stand bis 7 px (beides vorher schon im Preset). Schlafen, Spielverbeugung usw. sind noch nicht als Knöpfe da.
+
+## Haut ohne Gummi (15.12.2026)
+
+Patrick: „die Haut zieht sich … nach innen oder außen … wie Gummi“.
+
+- Ursache: Haut-Korrekturen (Falten von Sitz/Platz, `correctives`) endeten bei einer Übergabe (Pose → Gang, Ende einer Überblendung) in einem Bild. Die Haut sprang bis 57 px/Bild² (Oberarm vorn, Ellbogen, Flanke).
+- `hautGlaetter` (glaetten.js): Springt ein Korrekturgewicht um mehr als `HAUT_SPRUNG` (0,08), blenden die zuletzt gezeigten Korrekturen über `HAUT_ZEIT` (0,25 s) in die neuen über. Feste Punkte wandern mit dem nächsten Gelenk.
+- In `verbinde` folgen feste Korrekturpunkte dem nächsten Gelenk (sonst zieht der Sprung die Haut zum alten Ort zurück).
+- Körperwelle schwächer, Knochenlängen bleiben beim Glätten (`knochenTreu`).
+- Test: alle 56 Befehlswechsel, Rumpf-Haut < 12 px/Bild² (vorher 57, jetzt 9,6).
+- Geprüft und verworfen: Dual-Quaternion-Skinning (kein sichtbarer Unterschied), Form-Erhalt über Nachbarpunkte (Beine lösten sich von den Knochen).
+
+## Ferne Hinterbeine (15.12.2026)
+
+Patrick: „mit den Beinen auf der hinteren Seite nicht in Ordnung“ (Lennys linke Seite).
+
+- Ursache: Die fernen Beine waren einfache Röhren um die Knochen. Bei gebeugtem Knie überschnitt sich der Umriss, im Schwung endete die Pfote als Haken, ein Oberschenkel fehlte.
+- Neu (`far-limbs.js`, `gehaeutet`): Beide fernen Beine nutzen die Haut der nahen Beine. Der Körperumriss wird mit den fernen Gelenken gehäutet und der Bein-Teil ausgeschnitten. Die Breite ist gleich wie beim nahen Bein.
+- Fell: eigene Locken-Verteilung `haut-hind`/`haut-front` (lenny.js). Die erste Fassung nutzte die Verteilung der alten Röhren, daher die dicken Beulen.
+- Gilt in der ganzen Simulation (auch Sitz, Platz, Pfote), damit beim Wechsel nichts umspringt.
+- Vorerst nur in der Simulation. Die Standbilder der Website behalten die alten fernen Beine, bis Patrick die neuen abgenommen hat.
+
+## Pfoten statt Hufe (15.12.2026)
+
+Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
+
+- Der Schatten an der Kontur ließ unter jeder Pfote ein 8 px dunkles Band stehen. Das sah aus wie das Horn eines Hufs. An den Pfoten bleibt jetzt nur ein Viertel der Verschiebung (`PFOTE_LICHT`).
+- Zehen: Die Fingerknöchel wölben sich höher (contour.js). Kleine Locken über den Zehen (`ZEHEN_Y`) lesen sich als Zehen.
+- Sohle: Sie ist eine Kurve statt einer Linie. Das Fell folgt ihr mit 4 Punkten, Zehenspitze und Ballen sind runder.
+- Gilt auch für die Standbilder im Generator. Auf der Website erscheint es erst nach dem nächsten Export.

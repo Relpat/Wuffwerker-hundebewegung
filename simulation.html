@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wuffwerker – Simulation</title>
+</head>
+<body>
+  <main>
+    <header class="header"><div class="wordmark">wuffwerker<span>.</span></div><div>Werkstatt · Simulation</div></header>
+    <p class="kicker">S1–S3 · Simulation · <time>%VITE_STAND%</time></p>
+    <h1>Ein Klick, und Lenny wechselt.</h1>
+    <p class="lead">Jeder Knopf führt die laufende Bewegung flüssig in die neue über. Pfoten am Boden kleben, bis sie angehoben werden.</p>
+    <nav class="versions" aria-label="Seiten"><a href="./">Bewegungsstudie</a><a href="./posen.html">Posen-Generator</a><span aria-current="page" class="version-current">Simulation</span></nav>
+    <section class="gait-panel sim-knoepfe" aria-label="Befehle">
+      <div class="gait-buttons" role="group" aria-label="Bewegung wählen">
+        <button type="button" data-befehl="stand" aria-pressed="true">Stehen</button>
+        <button type="button" data-befehl="walk" aria-pressed="false">Gehen</button>
+        <button type="button" data-befehl="trot" aria-pressed="false">Trab</button>
+        <button type="button" data-befehl="run" aria-pressed="false">Laufen</button>
+        <button type="button" data-befehl="pace" aria-pressed="false">Passgang</button>
+      </div>
+      <div class="gait-buttons" role="group" aria-label="Haltung wählen">
+        <button type="button" data-befehl="sitz" aria-pressed="false">Sitz</button>
+        <button type="button" data-befehl="platz" aria-pressed="false">Platz</button>
+        <button type="button" data-befehl="pfote" aria-pressed="false">Pfote</button>
+      </div>
+    </section>
+    <section class="panel" aria-label="Lenny in Bewegung">
+      <div class="panel-header"><span>SIMULATION · SEITENANSICHT</span><span id="sim-status" role="status">steht</span></div>
+      <div id="sim-stage" role="img" aria-label="Lenny läuft, wechselt die Gangart oder bleibt stehen"></div>
+      <div class="controls">
+        <label for="sim-tempo">Zeitlupe <select id="sim-tempo"><option value="1">aus</option><option value="0.5">halb</option><option value="0.25">viertel</option></select></label>
+        <label for="sim-spuren"><input id="sim-spuren" type="checkbox" checked /> Pfotenabdrücke</label>
+        <label for="sim-skelett"><input id="sim-skelett" type="checkbox" /> Skelett zeigen</label>
+        <button type="button" id="sim-pause">Pause</button>
+      </div>
+    </section>
+    <p class="motion-note">Abdrücke: dunkel = nahe Beine, hell = ferne Beine. Ein Abdruck bleibt liegen, solange die Pfote steht. Beim Anhalten werden die Schritte kürzer; steht eine Pfote danach noch mehr als 8 px (1,3 cm) neben ihrem Platz, setzt Lenny sie nach.</p>
+    <div class="disclaimer"><strong>Stand:</strong> Gangwechsel, Anhalten, Sitz, Platz und Pfote aus jeder Bewegung. Aus dem Lauf bremst Lenny erst ab und senkt dabei schon die Hüfte. Vom Sitz ins Platz laufen die Vorderpfoten nach vorn, das Hinterteil bleibt liegen. Aufstehen geht in jede Gangart.</div>
+  </main>
+  <script type="module" src="/src/simulation-seite.js"></script>
+</body>
+</html>

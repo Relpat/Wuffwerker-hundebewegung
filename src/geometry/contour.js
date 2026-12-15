@@ -46,11 +46,11 @@ const CONTOUR_PARTS_GEZEICHNET = [
     ['C', 617, 325, 590, 342, 572, 356],   // front of the upper arm
     ['C', 566, 364, 568, 378, 567, 392],   // forearm front, extensor bulge
     ['C', 566, 410, 561, 426, 560, 438],   // tapers to the carpus
-    ['C', 560, 448, 565, 457, 572, 462],   // pastern front
-    ['C', 581, 466, 591, 469, 597, 474],   // toes
-    ['C', 601, 478, 599, 483, 592, 483],   // toe tip
-    ['L', 553, 483],                       // main pad
-    ['C', 547, 483, 545, 479, 547, 474],
+    ['C', 560, 448, 564, 455, 571, 458],   // pastern front
+    ['C', 582, 457, 594, 462, 598, 471],   // toes: knuckles arch up (a paw, not a hoof)
+    ['C', 601, 478, 598, 483, 591, 483], // rounded toe tip
+    ['C', 583, 483, 562, 483, 553, 483], // pads (a curve: the coat follows it, rounded toe tip and heel)
+    ['C', 547.5, 482, 545, 479, 547, 474],
     ['C', 548, 467, 545, 457, 540, 451],   // back of the pastern
     ['C', 536, 446, 537, 438, 538, 430],   // carpal pad
     ['C', 538, 410, 533, 388, 531, 372],   // forearm back (flexors)
@@ -65,11 +65,11 @@ const CONTOUR_PARTS_GEZEICHNET = [
     ['C', 396, 347, 391, 360, 381, 373],   // stifle (patella), front of the lower thigh
     ['C', 367, 388, 356, 402, 351, 414],   // lower thigh, slim front
     ['C', 348, 426, 354, 440, 356, 452],   // front of hock and metatarsus
-    ['C', 358, 459, 364, 463, 370, 465],
-    ['C', 377, 467, 384, 471, 387, 476],   // toes
-    ['C', 389, 481, 386, 483, 380, 483],   // toe tip
-    ['L', 340, 483],                       // pads
-    ['C', 333, 483, 331, 479, 333, 473],
+    ['C', 358, 459, 362, 462, 368, 462],
+    ['C', 378, 460, 387, 465, 389, 473],   // toes: knuckles arch up (a paw, not a hoof)
+    ['C', 391, 479, 387, 483, 380, 483], // rounded toe tip
+    ['C', 371, 483, 349, 483, 340, 483], // pads (a curve: the coat follows it, rounded toe tip and heel)
+    ['C', 334, 482, 331, 479, 333, 473],
     ['C', 334, 462, 329, 439, 328, 423],   // back of the metatarsus
     ['C', 327, 417, 325, 413, 325, 408],   // point of hock (calcaneus)
     ['C', 326, 399, 333, 391, 333, 379],   // Achilles tendon → gaskin
