@@ -7,6 +7,8 @@
  */
 import { FRONT, HIND } from '../skeleton/limbs.js';
 import { FAR_BIND } from '../skeleton/stand.js';
+import { contourAt } from './animated-contour.js';
+import { CONTOUR_REGIONS } from './contour.js';
 const bindAngle=(B,from,to)=>Math.atan2(B[to][1]-B[from][1],B[to][0]-B[from][0]);
 // Heel/carpal pad follow the metapodium, measured against the far bind pose.
 const add=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -65,7 +67,58 @@ export function hindOutline(hip,stifle,hock,paw,toeJoint,HIND_HEEL) {
     ['Z'],
   ];
 }
+/** Far legs with the near legs' own skin (Patrick 15.12.2026: the far hind
+ * leg looked wrong): the body outline is skinned once more with the far
+ * leg joints in place of the near ones and the leg part is cut out; the
+ * straight closing line runs through the body and stays hidden behind it.
+ * Knee, hock and paw bend exactly like the near leg (the simple tube outline
+ * crossed itself at a bent knee and ended in a hook). */
+const NAMEN = {
+  hind: { hip: 'farHip', stifle: 'farStifle', hock: 'farHock', hindPaw: 'farHindPaw', hindToe: 'farHindToe' },
+  front: { scapula: 'farScapula', shoulder: 'farShoulder', elbow: 'farElbow', carpus: 'farCarpus', frontPaw: 'farFrontPaw', frontToe: 'farFrontToe' },
+};
+function gehaeutet(pose, bein) {
+  const J = { ...pose.joints };
+  for (const [n, f] of Object.entries(NAMEN[bein])) if (pose.joints[f]) J[n] = pose.joints[f];
+  const c = contourAt({ ...pose, mode: pose.mode === 'stand' ? 'fern' : pose.mode, joints: J });
+  const [a, b] = CONTOUR_REGIONS[bein];
+  const start = c[a - 1];
+  const out = [['M', start[start.length - 2], start[start.length - 1]], ...c.slice(a, b + 1).map(x => [...x]), ['Z']];
+  // a little slimmer than the near leg: standing square, the far leg sits
+  // a few px higher (camera) and must not show as a rim around the near one
+  const kette = Object.values(NAMEN[bein]).map(n => pose.joints[n]).filter(Boolean);
+  for (const cmd of out) for (let k = 1; k + 1 < cmd.length; k += 2) {
+    const q = naechsterAufKette(kette, cmd[k], cmd[k + 1]);
+    const d = Math.hypot(cmd[k] - q.x, cmd[k + 1] - q.y);
+    if (d < 1e-6) continue;
+    const f = Math.min(FERN_SCHMALER, d * .3) / d;
+    cmd[k] += (q.x - cmd[k]) * f; cmd[k + 1] += (q.y - cmd[k + 1]) * f;
+  }
+  return out;
+}
+export const FERN_SCHMALER = 6;
+function naechsterAufKette(kette, x, y) {
+  let best = kette[0], bd = Infinity;
+  for (let i = 0; i + 1 < kette.length; i++) {
+    const A = kette[i], B = kette[i + 1], dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - A.x) * dx + (y - A.y) * dy) / l2));
+    const q = { x: A.x + t * dx, y: A.y + t * dy }, d = Math.hypot(x - q.x, y - q.y);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+}
+export const FERN_ART = { gehaeutet: true };
+
 export function farContours(pose) {
+  const roehren = farRoehren(pose);
+  // only the moving simulation for now: the still poses (website pictures)
+  // keep their far legs until Patrick has seen the new ones
+  if (FERN_ART.gehaeutet && pose.mode === 'simulation' && pose.joints.farHip) return { ...roehren, hind: gehaeutet(pose, 'hind') };
+  return roehren;
+}
+
+/** The old tube outlines of the far legs (kept for comparison). */
+export function farRoehren(pose) {
   const j=pose.joints, B=pose.farBind||FAR_BIND;
   return {
     hind:hindOutline(j.farHip,j.farStifle,j.farHock,j.farHindPaw,j.farHindToe,bindAngle(B,'farHindPaw','farHock')),

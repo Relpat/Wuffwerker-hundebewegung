@@ -63,3 +63,11 @@ Patrick: „die Haut zieht sich … nach innen oder außen … wie Gummi“.
 - Körperwelle schwächer, Knochenlängen bleiben beim Glätten (`knochenTreu`).
 - Test: alle 56 Befehlswechsel, Rumpf-Haut < 12 px/Bild² (vorher 57, jetzt 9,6).
 - Geprüft und verworfen: Dual-Quaternion-Skinning (kein sichtbarer Unterschied), Form-Erhalt über Nachbarpunkte (Beine lösten sich von den Knochen).
+
+## Ferne Hinterbeine (15.12.2026)
+
+Patrick: „mit den Beinen auf der hinteren Seite nicht in Ordnung“ (Lennys linke Seite).
+
+- Ursache: Die fernen Beine waren einfache Röhren um die Knochen. Bei gebeugtem Knie überschnitt sich der Umriss, im Schwung endete die Pfote als Haken, ein Oberschenkel fehlte.
+- Neu (`far-limbs.js`, `gehaeutet`): Das ferne Hinterbein nutzt die Haut des nahen Beins. Der Körperumriss wird mit den fernen Gelenken gehäutet, der Bein-Teil ausgeschnitten und 6 px schlanker gemacht, damit er im Stand nicht als Rand hinter dem nahen Bein hervorschaut.
+- Vorerst nur in der Simulation. Die Standbilder der Website behalten die alten fernen Beine, bis Patrick die neuen abgenommen hat.
