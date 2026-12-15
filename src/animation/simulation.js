@@ -149,6 +149,10 @@ export const SPRUNG_SCHWUNG = .6;
 export const KSTART_MIN = .12;
 export const AUFBRUCH_DAUER = Object.freeze({ sitz: 1.1 });
 
+/** Reach of the legs from their pivot to the pad, px (measured with limbs.js:
+ * foreleg straight carpus 295, hind leg 250). */
+export const REICHWEITE = Object.freeze({ vorn: 292, hinten: 247 });
+
 /** Gait speed in px/s (stride / period). */
 export const tempoVon = g => GAITS[g].stride / GAITS[g].period;
 
@@ -391,6 +395,18 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       const P = uebergang(rest.von, 'stand', Math.min(1, rest.t0 + rest.t * rest.dauer / rest.posenDauer), rest.gang).p.joints;
       mischeZweige(joints, P, ['withers', 'tailRoot', 'pelvis'], 1 - smooth(rest.t), ['scapula', 'farScapula', 'hip', 'farHip', 'tailRoot', 'ilium']);
     }
+    // A foreleg reaching far in its swing straightens its carpus (a folded
+    // carpus shortens the leg; reaching beyond made the IK flip from one
+    // frame to the next), and no swing target lies beyond the leg's reach.
+    for (const b of BEINE) {
+      const P = paths[b];
+      if (!P || P.u === 0) continue;
+      const piv = joints[FERN(b) ? (VORN(b) ? 'farScapula' : 'farHip') : (VORN(b) ? 'scapula' : 'hip')];
+      const by = STAND_Y(b, FAR_BIND), t = { x: P.ax, y: by + P.y };
+      const d = Math.hypot(t.x - piv.x, t.y - piv.y), R = VORN(b) ? REICHWEITE.vorn : REICHWEITE.hinten;
+      if (VORN(b) && P.cMax != null) P.cMax *= clamp((R - d) / 45, 0, 1);
+      if (d > R - 3) { const f = (R - 3) / d; P.ax = piv.x + (t.x - piv.x) * f; P.y = piv.y + (t.y - piv.y) * f - by; }
+    }
     const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
     const correctives = gangAbschluss(joints);
     // Whatever still differs from the rising pose at the hand-over (trunk
@@ -572,7 +588,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         for (const b of BEINE) {
           const L = beine[b], q = pfoten[b];
           if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
-          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - ROLL * .4 - (b === 'hindFar' ? .04 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: false });
+          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - .004 - (b === 'hindFar' ? .03 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: true });
         }
         phase = frac(SPRUNG_SCHWUNG - offset.frontNear);
       }

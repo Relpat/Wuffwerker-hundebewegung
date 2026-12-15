@@ -277,3 +277,27 @@ test('every command after every other: trunk, neck, head and tail never jerk', (
   }
   assert.ok(schlimmst.a < 8, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
 });
+
+test('every command after every other: no leg joint flips (IK out of reach)', () => {
+  // run → walk flipped the far carpus by 20 px (target beyond reach); the
+  // hind toe-off after the leap is still the hardest move (≈ 16 px/frame²)
+  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
+  let schlimmst = { a: 0 };
+  for (const a of C) for (const b of C) {
+    if (a === b) continue;
+    const S = simulation(), dt = 1 / 60;
+    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    S.befehl(b);
+    let P1 = null, P2 = null;
+    for (let i = 0; i < 240; i++) {
+      const p = S.schritt(dt), P = {};
+      for (const [n, j] of Object.entries(p.joints)) if (j && Number.isFinite(j.x) && !/Paw|Toe|scapulaGleit/.test(n)) P[n] = { x: j.x + p.welt.x, y: j.y };
+      if (P2) for (const n in P) {
+        const acc = Math.hypot(P[n].x - 2 * P1[n].x + P2[n].x, P[n].y - 2 * P1[n].y + P2[n].y);
+        if (acc > schlimmst.a) schlimmst = { a: acc, n, wechsel: `${a} → ${b}` };
+      }
+      P2 = P1; P1 = P;
+    }
+  }
+  assert.ok(schlimmst.a < 18, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel}`);
+});
