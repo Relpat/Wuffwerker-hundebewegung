@@ -248,11 +248,11 @@ export const KRAFT_MIN = Object.freeze({ run: 2 });
 export const UHR_GLAETTUNG = .15;
 /** Trunk at rest after the gait (Kraft-Rumpf): below these the pose may take over. */
 const RUHE = Object.freeze({ z: .6, th: .004, v: 6 });
-/** Gallop: the trunk runs this many times SENKUNG lower with the Kraft-Rumpf
- * (the legs reach further down), a share SENKUNG_SCHNELL less at top speed
- * (K3, measured with the clocks on the real speed: 1.4 and .2 keep every
- * paw on its print from 3 to 8 m/s; 1 lets the far hind paw dip at 3 m/s,
- * the old 1.8 overstretched the carpus at 8 m/s). */
+/** Gallop: the trunk runs KRAFT_SENKUNG × SENKUNG × (.5 + SENKUNG_SCHNELL ×
+ * speed share) lower with the Kraft-Rumpf (K3, measured with the clocks on
+ * the real speed: 1.4 and .3 keep every paw on its print from 3 to 8 m/s;
+ * deeper at 3 m/s the trunk hit its stop, the old 1.8 × (.5 + .5 ×)
+ * overstretched the carpus at 8 m/s). */
 export const KRAFT_SENKUNG = 1.4;
 export const SENKUNG_SCHNELL = .3;
 /** Share of the gallop's back rounding (galopp.js) with the Kraft-Rumpf: its
