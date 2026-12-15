@@ -122,3 +122,19 @@ Patrick: „das mit dem Galopp machen wir dann auch und den Flugphasen“. Code:
 Prüfungen (`tests/simulation.test.js`): Flug ab 3 m/s und zwei Flüge je Sprung ab 5 m/s; Fußfolge; Pfoten kleben, IK-Fehler < 1 px, Gelenke in Grenzen, nichts unter dem Boden bei 3, 5,5 und 8 m/s; Fall mit g; Rücken rund/gestreckt; Laufen → Galopp → Laufen → Stehen ohne Ruck. Bei allen Befehlswechseln mit Galopp gilt: der Wechsel ruckt nicht stärker als der Galopp selbst (× 1,1), IK-Fehler < 4 px. Diese Wechsel rechnet der Test wie die Seite in Schritten von 1/120 s.
 
 Offen / Befund nebenbei: In 1/120-s-Schritten (wie auf der Seite) erreichen zwei ältere Wechsel die Testgrenzen nicht ganz: Sitz → Laufen (fernes Knie 25,8 px/Bild², Grenze 18; IK 6,5 px bei 1/60 s) und Gehen → Sitz (Haut 13,3, Grenze 12). Gleich auf main, nicht vom Galopp.
+
+## Kraft-Rumpf (Hybrid, Stufe K1, 15.12.2026)
+
+Patrick: „die Beine stoßen sich ab und dadurch ergeben sich alle anderen Bewegungen am Körper, inklusive Geschwindigkeit“. Gewählt: Kraft-Rumpf (Hybrid). Code: `src/animation/kraftrumpf.js`, eingebunden in `simulation.js` über `simulation({ antrieb: 'kraft' })`. Auf der Seite Standard (Schalter „Kraft-Rumpf“); `simulation()` ohne Angabe bleibt vorerst `'kinematisch'`, bis Laufen und Galopp abgestimmt sind.
+
+- **Was den Rumpf bewegt:** nur die Schwerkraft und die Kräfte der Pfoten am Boden. Kein Wert setzt Lage oder Tempo direkt. In der Luft fällt der Rumpf mit g.
+- **Rumpf:** zwei Massen über Vorder- und Hinterbeinen (60 : 40, Lee et al. 1999), gemeinsames x, verbunden durch den Rücken als Feder (`RUECKEN_FEDER`). Nicken = Höhenunterschied der Enden.
+- **Abstoß je Bein:** Gehen, Stehen: das Gewicht eines Endes verteilt sich auf seine stehenden Pfoten; der Reflex hält das Schulterblatt bzw. die Hüfte auf der Höhe einer geraden Stütze über der Pfote (der Körper schwingt über das Bein, am höchsten bei senkrechtem Bein). Laufgänge (`flug`, ab Bodenanteil < 0,55): die stehenden Pfoten geben zusammen den Stoß, der den Körper durch die kommende Flugphase trägt (Raiberts Sprungschub, Zeiten aus den Bein-Uhren). Die Kraft zeigt dabei auf den Schwerpunkt (Walter & Carrier 2007): hinten schiebt, vorn bremst.
+- **Tempo:** Muskeln schieben oder bremsen waagrecht, begrenzt durch Reibung (μ 0,9), nach Tempo-Fehler plus aufsummiertem Fehler. Die Pfoten setzt Lenny dorthin, wo der Körper bei der Landung wirklich ist, plus Raibert-Anteil (`RAIBERT` 0,06 s je m/s Fehler).
+- **Pfoten kleben** wie bisher; Bein-Uhren, Schwungbahnen, Posen und Übergänge bleiben aus der kinematischen Simulation.
+- **Kräfte zeigen:** Pfeile an den Pfoten, Körpergewicht = 130 px.
+- **Anschläge:** Höhe je Ende höchstens ±45 px (`GRENZE`); die Tests prüfen, dass sie nicht erreicht werden.
+
+Abgestimmt (Tests `tests/kraftrumpf.test.js`): Stehen in Ruhe; Gehen 0,31 und 1,3 m/s, Trab 0,69 und 2,4, Passgang 0,49 und 2,0: Tempo ±4 %, Rumpf −4 … +12 px, Nicken < 3°, IK < 1,5 px, Gelenke in Grenzen, nichts unter dem Boden, Pfoten kleben; Tempo springt nie (< 6 m/s²); Anhalten, Sitz, Aufstehen in Trab; kein Ruck über Gänge und Posen (< 8 px/Bild², wie kinematisch).
+
+Offen (K2): Laufen und Galopp. Gemessen: Galopp 5,5 m/s schwingt 30 px, Tempo bis 20 % zu hoch; Laufen bei 0,8 m/s ist physikalisch nicht machbar (Gangtabelle: 0,5 s Flug je Körperende, Fall um 40 px). Vorschlag: Laufen ab etwa 2 m/s, Bodenanteil und Takt der Laufgänge aus der Physik statt aus der Tabelle. Mit `antrieb: 'kraft'` scheitern 14 der 29 älteren Simulationstests, fast alle bei Laufen/Galopp; sie laufen deshalb weiter kinematisch.

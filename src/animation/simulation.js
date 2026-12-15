@@ -43,7 +43,8 @@ import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 import { federSchicht } from './federn.js';
 import { glaetter, knochenTreu, hautGlaetter } from './glaetten.js';
-import { GALOPP, GALOPP_FRUEH, galoppRumpf, peitsche, beinPhase } from './galopp.js';
+import { GALOPP, GALOPP_FRUEH, SENKUNG, galoppRumpf, peitsche, beinPhase } from './galopp.js';
+import { kraftRumpf } from './kraftrumpf.js';
 
 /** Gaits of the simulation: the study table plus the gallop (galopp.js). */
 const GAITS = Object.freeze({ ...STUDIE, gallop: GALOPP });
@@ -233,7 +234,22 @@ function gerollt(bein, r) {
 /** Weighted mix of gait values; `w` = { walk: .3, trot: .7 }. */
 const mische = (w, f) => Object.entries(w).reduce((s, [g, a]) => s + a * f(g), 0);
 
-export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true, glaetten = true } = {}) {
+/** Raibert foot placement (Raibert 1986): a paw lands this many seconds of
+ * speed error further ahead (too fast) or further back (too slow), on top of
+ * the neutral point half a stance ahead. */
+export const RAIBERT = .06;
+/** Trunk at rest after the gait (Kraft-Rumpf): below these the pose may take over. */
+const RUHE = Object.freeze({ z: .6, th: .004, v: 6 });
+/** Stand length of the legs from pivot to pad, px (rest length of the leg spring). */
+const BEIN_LAENGE = Object.freeze({
+  vorn: Math.hypot(JOINTS.frontPaw[0] - JOINTS.scapula[0], JOINTS.frontPaw[1] - JOINTS.scapula[1]),
+  hinten: Math.hypot(JOINTS.hindPaw[0] - JOINTS.hip[0], JOINTS.hindPaw[1] - JOINTS.hip[1]),
+});
+
+export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto', federn = true, glaetten = true, antrieb = 'kinematisch' } = {}) {
+  // Kraft-Rumpf (kraftrumpf.js): the trunk is moved only by the ground forces
+  // of the standing paws; 'kinematisch' = the older drawn trunk motion.
+  const R = antrieb === 'kraft' ? kraftRumpf() : null;
   // hand-overs carry position and speed on (glaetten.js); off = the raw movement
   const glatt = glaetten ? glaetter() : null;
   const haut = glaetten ? hautGlaetter() : null;
@@ -253,6 +269,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let k = start === 'stand' ? 0 : 1, kVon = k, kZiel = k, kT = 1, kDauer = 1;
   let befohlen = start === 'stand' ? 'stand' : startGang, gangBefohlen = befohlen;
   let zeit = 0, phase = 0, weltX = 0;
+  if (R && start !== 'stand') R.setze({ vx: tempoVon(startGang) });
   // Leg clocks and their offsets (follow the mix, continuous, no wrap jumps).
   const offset = Object.fromEntries(BEINE.map(b => [b, OFFSETS[startGang][b]]));
   let offsetVon = { ...offset };
@@ -366,7 +383,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         if (i === N) { kz = kk; mz = mm; }
       }
       const tz = kz * mische(mz, tempoVon), pz = mische(mz, x => G[x].period), sz = mische(mz, x => G[x].stance);
-      return { weg, k: kz, m: mz, reach: sz * tz * pz / 2 };
+      return { weg, k: kz, m: mz, reach: sz * tz * pz / 2, tempo: tz, stanceZeit: sz * pz };
     };
     const ruht = steht();
     const halt = kZiel === 0 && k === 0;
@@ -377,7 +394,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       offset[b] = offsetVon[b] + wrap(zielO - offsetVon[b]) * sw;
     }
     if (!ruht) phase += dt / g.period;
-    weltX += g.tempo * dt;
+    if (!R) weltX += g.tempo * dt;
+    const vIst = R ? R.zustand.vx : g.tempo;
     const rollLen = Math.min(ROLL, g.stance * .3);
 
     const paths = {}, pfoten = {};
@@ -427,6 +445,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // be then (speed and gait mix change on their known schedule)
         const z = vorschau(rest);
         L.ziel = weltX + z.weg + lerp(zentrum(b, 'stand', FAR_BIND), mische(z.m, x => zentrum(b, x, FAR_BIND)), z.k) + z.reach;
+        // Kraft-Rumpf: the body goes at its own speed; the paw lands where
+        // the body will really be, half a stance ahead at the real speed,
+        // and a little further if the body is too fast (Raibert)
+        if (R) L.ziel += (vIst - g.tempo) * rest + (vIst - z.tempo) * (z.stanceZeit / 2 + RAIBERT);
         // gallop: the paw is whipped forward (galopp.js peitsche)
         const s = lerp(u * u * (3 - 2 * u), peitsche(u), m.gallop || 0);
         const start = L.los;
@@ -445,9 +467,33 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
       }
       path.ax = x - weltX;
+      path.wx = x;
       path.y = y;
       paths[b] = path;
       pfoten[b] = { x, y: STAND_Y(b, FAR_BIND) + y, steht: path.u === 0, zuHause: L.zuHause };
+    }
+
+    // Kraft-Rumpf: the standing paws push the trunk, it moves by those forces
+    if (R) {
+      const stehen = BEINE.filter(b => paths[b].u === 0).map(b => {
+        const L = beine[b], vorn = VORN(b), piv = JOINTS[vorn ? 'scapula' : 'hip'];
+        return { id: b, vorn, paw: { x: pfoten[b].x, y: pfoten[b].y }, pivot: { x: piv[0], y: piv[1] },
+          reichweite: vorn ? REICHWEITE.vorn : REICHWEITE.hinten, laenge: BEIN_LAENGE[vorn ? 'vorn' : 'hinten'],
+          s: L.zuHause ? null : clamp(L.p / Math.max(.05, g.stance), 0, 1) };
+      });
+      const halt = kZiel === 0 && k === 0;
+      const heim = stehen.length ? stehen.reduce((a, f, i) => a + f.paw.x - zentrum(BEINE.filter(b => paths[b].u === 0)[i], 'stand', FAR_BIND), 0) / stehen.length : R.zustand.x;
+      const gwT = (m.gallop || 0) * k, st = clamp((tempoIst.gallop - TEMPO.gallop.min) / (TEMPO.gallop.max - TEMPO.gallop.min), 0, 1);
+      // timing from the leg clocks: how long the support lasts, then how
+      // long until the next paw lands (the flight the push must carry)
+      const uhrRate = b => beine[b].rate || 1 / g.period;
+      const amBoden = BEINE.filter(b => paths[b].u === 0 && !beine[b].zuHause);
+      const bodenRest = amBoden.length ? Math.max(...amBoden.map(b => Math.max(0, g.stance - beine[b].p) / uhrRate(b))) : 0;
+      const landungen = BEINE.filter(b => paths[b].u > 0).map(b => (1 - beine[b].p) / uhrRate(b)).filter(t => t > bodenRest);
+      const luft = landungen.length && amBoden.length ? Math.min(...landungen) - bodenRest : 0;
+      R.schritt(dt, stehen, { vSoll: g.tempo, duty: g.stance, k, halt, xSoll: heim, zSoll: gwT * SENKUNG * (.5 + .5 * st), bodenRest, luft });
+      weltX = R.zustand.x;
+      for (const b of BEINE) paths[b].ax = paths[b].wx - weltX;
     }
 
     // Trunk, head and tail: the gaits' motion, scaled by the speed share.
@@ -467,7 +513,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       restH = rest.huefte * h0 + rest.vH * h1; restS = rest.schulter * h0 + rest.vS * h1;
       if (rest.t >= 1 && rest.zeit >= KORR_ZEIT) aufstehRest = null;
     }
-    const body = { hipY: bob + pitch + vor + restH, shoulderY: bob - pitch + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 || restH !== 0 || restS !== 0 };
+    const kr = R ? R.rumpf() : null;
+    const body = kr
+      ? { hipY: kr.hipY + vor + restH, shoulderY: kr.shoulderY + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: true }
+      : { hipY: bob + pitch + vor + restH, shoulderY: bob - pitch + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 || restH !== 0 || restS !== 0 };
     // Gallop: flight physics for hip and shoulder, the loin rounds and
     // stretches (galopp.js), weighted by its share of the movement.
     const gw = k * (m.gallop || 0);
@@ -478,7 +527,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       const bp = b => beinPhase(uhr(b), b);
       const r = galoppRumpf({ hinten: [bp('hindNear'), bp('hindFar')], vorn: [bp('frontNear'), bp('frontFar')] },
         { stance: G.gallop.stance, period: G.gallop.period, staerke });
-      body.hipY += gw * r.hipY; body.shoulderY += gw * r.shoulderY;
+      if (!R) { body.hipY += gw * r.hipY; body.shoulderY += gw * r.shoulderY; }
       body.lumbar = gw * r.lumbar; body.thoracolumbar = gw * r.thoracolumbar; body.tuck = gw * r.tuck;
     }
     const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
@@ -548,7 +597,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return {
       mode: 'simulation', time: zeit, joints, trunk, body, head, support, targetError, farBind: FAR_BIND, correctives,
       // Head (Patrick 15.12.2026): trot, run and pace look ahead, stand and walk at the reader.
-      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten, blick: k * ((m.trot || 0) + (m.run || 0) + (m.gallop || 0) + (m.pace || 0)) },
+      welt: { x: weltX, tempo: R ? Math.max(0, vIst) : g.tempo, anteil: k, rumpf: R ? R.zustand : null, mix: m, befohlen, steht: steht(), pfoten, blick: k * ((m.trot || 0) + (m.run || 0) + (m.gallop || 0) + (m.pace || 0)) },
     };
   }
 
@@ -704,6 +753,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         phase = frac(SPRUNG_SCHWUNG - offset.frontNear);
       }
       if (erst !== nachPose) gangBefehl(nachPose);
+      // the trunk starts at rest where the pose left it, with the speed it had
+      if (R) R.setze({ x: weltX, vx: aufstehRest ? clamp(aufstehRest.vX, 0, 1e4) : 0, zh: 0, vzh: 0, zf: 0, vzf: 0, fehler: 0 });
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);
     }
@@ -785,7 +836,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     vorRampe = posenZiel ? Math.min(1, vorRampe + dt / VOR_ZEIT) : 0;
     const p = gangSchritt(dt);
     letzteHuefte = p.joints.hip.y;
-    if (posenZiel && steht() && vorRampe >= 1) {
+    const ruhig = !R || (Math.abs(R.zustand.z) < RUHE.z && Math.abs(R.zustand.th) < RUHE.th && Math.abs(R.zustand.vx) < RUHE.v);
+    if (posenZiel && steht() && vorRampe >= 1 && ruhig) {
       // standing, hip already a little down: the pose takes over from the
       // clock at which its hip is just as low (no jump)
       modus = 'pose'; haltung = 'stand'; posenWelt = weltX; lauf = null;
@@ -796,9 +848,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   }
 
   return { befehl, schritt, get befohlen() { return befohlen; },
+    /** Kraft-Rumpf (null with antrieb 'kinematisch'): state and paw forces. */
+    get kraft() { return R; },
     /** Speed control: `tempo(gang, m/s)` per gait; `automatik(an)` + `fahrt(m/s)`
      * let the speed pick the gait. */
-    tempo: setzeTempo, tempoVon: g => tempoSoll[g], tempoIst: () => (modus === 'gang' ? mische(mix(), g => TEMPO[g] ? tempoIst[g] : 0) * kJetzt() : 0),
+    tempo: setzeTempo, tempoVon: g => tempoSoll[g], tempoIst: () => (modus === 'gang' ? (R ? Math.max(0, R.zustand.vx) / PX_PRO_M : mische(mix(), g => TEMPO[g] ? tempoIst[g] : 0) * kJetzt()) : 0),
     automatik(an) { automatisch = !!an; if (an) auto(autoTempo); }, get automatisch() { return automatisch; }, fahrt: auto, get steht() { return modus === 'gang' ? steht() : !lauf && !plan.length; },
     get weltX() { return modus === 'gang' ? weltX : posenWelt; }, get haltung() { return modus === 'gang' ? (steht() ? 'stand' : null) : (lauf ? null : haltung); } };
 

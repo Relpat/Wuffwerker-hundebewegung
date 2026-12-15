@@ -40,10 +40,13 @@
         <label for="sim-tempo">Zeitlupe <select id="sim-tempo"><option value="1">aus</option><option value="0.5">halb</option><option value="0.25">viertel</option></select></label>
         <label for="sim-spuren"><input id="sim-spuren" type="checkbox" checked /> Pfotenabdrücke</label>
         <label for="sim-skelett"><input id="sim-skelett" type="checkbox" /> Skelett zeigen</label>
+        <label for="sim-kraft"><input id="sim-kraft" type="checkbox" checked /> Kraft-Rumpf</label>
+        <label for="sim-kraefte"><input id="sim-kraefte" type="checkbox" /> Kräfte zeigen</label>
         <button type="button" id="sim-pause">Pause</button>
       </div>
     </section>
     <p class="motion-note">Abdrücke: dunkel = nahe Beine, hell = ferne Beine. Ein Abdruck bleibt liegen, solange die Pfote steht. Beim Anhalten werden die Schritte kürzer; steht eine Pfote danach noch mehr als 8 px (1,3 cm) neben ihrem Platz, setzt Lenny sie nach.</p>
+    <div class="disclaimer"><strong>Kraft-Rumpf (Entwurf):</strong> Der Rumpf hat Masse. Ihn bewegen nur die Schwerkraft und die Pfoten, die sich vom Boden abstoßen (Pfeile bei „Kräfte zeigen“). Tempo, Wippen und Nicken ergeben sich daraus; die Füße setzt Lenny nach dem Wunschtempo (Raibert-Regel). Abgestimmt: Stehen, Gehen, Trab, Passgang. Laufen und Galopp schwingen noch zu stark. Ohne Haken: der ältere, gezeichnete Rumpf.</div>
     <div class="disclaimer"><strong>Stand:</strong> Gangwechsel, Anhalten, Sitz, Platz und Pfote aus jeder Bewegung. Aus dem Lauf bremst Lenny erst ab und senkt dabei schon die Hüfte. Vom Sitz ins Platz laufen die Vorderpfoten nach vorn, das Hinterteil bleibt liegen. Aufstehen geht in jede Gangart. Tempo: Ein schnellerer Hund macht längere Schritte und bewegt die Beine schneller. Bereiche je Gangart geschätzt über die Froude-Zahl (Alexander) bei 0,45 m Beinlänge. Galopp (3 bis 8 m/s): Rotationsgalopp mit Flugphasen; in der Luft fällt der Körper mit der Erdbeschleunigung, der Rücken rundet sich vor dem Landen der Hinterpfoten. In den Galopp und heraus geht es über „Laufen“.</div>
   </main>
   <script type="module" src="/src/simulation-seite.js"></script>

@@ -1,6 +1,7 @@
 /** Simulation (S1–S2): buttons send commands, the dog moves on smoothly.
  * Pure DOM + SVG like the pose page; the world scrolls under Lenny. */
 import { simulation, BEINE, GAENGE, TEMPO } from './animation/simulation.js';
+import { G as G_PX } from './animation/kraftrumpf.js';
 import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
 import { poseSvg } from '../scripts/svg.mjs';
@@ -14,7 +15,10 @@ const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', gall
 const POSE = new Set(['sitz', 'platz', 'pfote']);
 const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const sim = simulation({ start: 'stand' });
+// Kraft-Rumpf (Patrick 15.12.2026): the trunk is moved only by the pushes
+// of the paws; the switch compares it with the older drawn trunk motion.
+const neueSim = () => simulation({ start: 'stand', antrieb: $('#sim-kraft').checked ? 'kraft' : 'kinematisch' });
+let sim = neueSim();
 let pose = sim.schritt(0), pausiert = false, spuren = [];
 // Camera: follows the withers in the world. A pose that moves its frame
 // (sit → down walks forward) then does not make the picture jump.
@@ -92,10 +96,22 @@ function zeichne() {
     svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
       + boden(kamera) + spurenSvg(kamera) + `<g transform="translate(${versatz} 0)">` + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'sim' }) + '</g></svg>';
   }
-  $('#sim-stage').innerHTML = svg;
+  $('#sim-stage').innerHTML = svg.replace(/<\/svg>$/, kraefteSvg() + '</svg>');
   $('#sim-status').textContent = status(w);
   $('#sim-fahrt-wert').textContent = mps(sim.tempoIst());
   for (const b of document.querySelectorAll('[data-befehl]')) b.setAttribute('aria-pressed', String(b.dataset.befehl === w.befohlen));
+}
+
+/** Ground forces of the standing paws as arrows (body weight = 130 px). */
+function kraefteSvg() {
+  if (!$('#sim-kraefte').checked || !sim.kraft) return '';
+  const S = 130 / G_PX;
+  return sim.kraft.kraefte.filter(f => f.fy).map(f => {
+    const x = f.paw.x - kamera, y = f.paw.y, x2 = x + f.fxGes * S, y2 = y + f.fy * S;
+    const farbe = f.id.endsWith('Far') ? '#7FA8C9' : '#2F6E9E';
+    const a = Math.atan2(y2 - y, x2 - x), sp = (w, l) => `${(x2 - l * Math.cos(a + w)).toFixed(1)},${(y2 - l * Math.sin(a + w)).toFixed(1)}`;
+    return `<line x1="${x.toFixed(1)}" y1="${y}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${farbe}" stroke-width="4" stroke-linecap="round"/><polygon points="${x2.toFixed(1)},${y2.toFixed(1)} ${sp(.45, 12)} ${sp(-.45, 12)}" fill="${farbe}"/>`;
+  }).join('');
 }
 
 function merkeSpuren() {
@@ -177,7 +193,18 @@ $('#sim-pause').addEventListener('click', () => {
   pausiert = !pausiert;
   $('#sim-pause').textContent = pausiert ? 'Weiter' : 'Pause';
 });
-for (const id of ['#sim-spuren', '#sim-skelett']) $(id).addEventListener('change', zeichne);
+for (const id of ['#sim-spuren', '#sim-skelett', '#sim-kraefte']) $(id).addEventListener('change', zeichne);
+// switching the drive starts a new dog with the same command and speed
+$('#sim-kraft').addEventListener('change', () => {
+  const befohlen = sim.befohlen, tempi = Object.fromEntries(Object.keys(TEMPO).map(g => [g, sim.tempoVon(g)]));
+  sim = neueSim();
+  for (const [g, v] of Object.entries(tempi)) sim.tempo(g, v);
+  if (auto.checked) { sim.automatik(true); sim.fahrt(Number(fahrt.value)); } else if (befohlen !== 'stand') sim.befehl(befohlen);
+  spuren = []; pose = sim.schritt(0); kamera = kameraZiel(pose);
+  $('#sim-kraefte').disabled = !sim.kraft;
+  zeichne();
+});
+$('#sim-kraefte').disabled = !sim.kraft;
 // Reduced motion: start in slow motion; every movement is still started by a click.
 if (reduziert) $('#sim-tempo').value = '0.5';
 regler();

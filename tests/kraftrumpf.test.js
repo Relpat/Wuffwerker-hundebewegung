@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { simulation, BEINE, PX_PRO_M } from '../src/animation/simulation.js';
+import { kraftRumpf, G } from '../src/animation/kraftrumpf.js';
+import { pruefeGelenke } from '../src/skeleton/gelenke.js';
+import { BODEN_Y } from '../src/poses/generator.js';
+
+const H = 1 / 120;
+/** Kraft-Rumpf simulation: commands [[s, command]], speeds { gait: m/s }. */
+function lauf(plan, dauer, jeBild, tempi = {}) {
+  const sim = simulation({ antrieb: 'kraft' });
+  for (const [g, v] of Object.entries(tempi)) sim.tempo(g, v);
+  for (let i = 0; i < Math.round(dauer / H); i++) {
+    const t = i * H;
+    for (const [ts, c] of plan) if (Math.abs(t - ts) < H / 2) sim.befehl(c);
+    const p = sim.schritt(H);
+    jeBild?.(p, t, sim);
+  }
+  return sim;
+}
+
+test('Kraft-Rumpf: without paws on the floor the trunk falls with g', () => {
+  const R = kraftRumpf();
+  R.schritt(.1, [], { vSoll: 0, duty: 1, k: 0 });
+  const z = R.zustand;
+  assert.ok(Math.abs(z.vzh - G * .1) < 1 && Math.abs(z.vzf - G * .1) < 1, `Fall ${z.vzh.toFixed(0)} statt ${(G * .1).toFixed(0)} px/s`);
+});
+
+test('Kraft-Rumpf: standing, the paws carry the trunk at rest', () => {
+  lauf([], 3, (p, t, sim) => {
+    if (t < 1) return;
+    const z = sim.kraft.zustand;
+    assert.ok(Math.abs(z.zh) < .5 && Math.abs(z.zf) < .5 && Math.abs(z.vx) < 1e-6, `Stand bewegt sich bei t=${t.toFixed(2)}`);
+  });
+});
+
+// Gaits that are tuned (Laufen and Galopp follow in the next stage).
+const FAELLE = [['walk', .31], ['walk', 1.3], ['trot', .69], ['trot', 2.4], ['pace', .49], ['pace', 2]];
+for (const [g, v] of FAELLE) test(`Kraft-Rumpf: ${g} at ${v} m/s, speed comes from the pushes, trunk steady`, () => {
+  const tempo = [], last = {};
+  const sim = lauf([[0, g]], 8, (p, t, S) => {
+    assert.ok(p.targetError < 1.5, `IK-Fehler ${p.targetError.toFixed(1)} bei t=${t.toFixed(2)}`);
+    assert.deepEqual(pruefeGelenke(p.joints), [], `Gelenke bei t=${t.toFixed(2)}`);
+    for (const [n, j] of Object.entries(p.joints)) if (/Paw|Toe|Hock|Carpus/i.test(n)) assert.ok(j.y <= BODEN_Y + 12, `${n} unter dem Boden`);
+    // paws stick: a pad on the floor in two frames stays put
+    for (const b of BEINE) {
+      const f = p.welt.pfoten[b];
+      if (last[b]?.steht && f.steht && Math.abs(f.y - last[b].y) < 1e-9) assert.ok(Math.abs(f.x - last[b].x) < 1e-6, `${b} rutscht bei t=${t.toFixed(2)}`);
+      last[b] = f;
+    }
+    if (t < 4) return;
+    const r = p.welt.rumpf;
+    assert.ok(r.zh > -4 && r.zh < 12 && r.zf > -4 && r.zf < 12, `Rumpf ${r.zh.toFixed(1)}/${r.zf.toFixed(1)} px bei t=${t.toFixed(2)}`);
+    assert.ok(Math.abs(r.th) < 3 / 57.3, `Nicken ${(r.th * 57.3).toFixed(1)}°`);
+    tempo.push(r.vx / PX_PRO_M);
+  }, { [g]: v });
+  assert.ok(!sim.kraft.zustand.anschlag, 'Rumpf am Anschlag');
+  const mittel = tempo.reduce((a, b) => a + b, 0) / tempo.length;
+  assert.ok(Math.abs(mittel - v) < .04 * v, `Tempo ${mittel.toFixed(2)} statt ${v} m/s`);
+});
+
+test('Kraft-Rumpf: speed never jumps (start, change, stop)', () => {
+  let vor = null, groesst = 0;
+  lauf([[0, 'walk'], [3, 'trot'], [6, 'pace'], [9, 'stand']], 13, p => {
+    const v = p.welt.rumpf?.vx ?? 0;
+    if (vor != null) groesst = Math.max(groesst, Math.abs(v - vor) / PX_PRO_M);
+    vor = v;
+  });
+  // 1/120 s at most 6 m/s² (a dog accelerates harder only in a sprint start)
+  assert.ok(groesst < 6 * H, `Tempo springt um ${groesst.toFixed(3)} m/s je Schritt`);
+});
+
+test('Kraft-Rumpf: stop, sit and up again into a trot', () => {
+  const sim = lauf([[0, 'trot'], [3, 'stand'], [7, 'sitz'], [10, 'trot']], 14);
+  assert.equal(sim.befohlen, 'trot');
+  const sim2 = lauf([[0, 'walk'], [3, 'stand']], 8);
+  assert.ok(sim2.steht, 'steht nicht nach dem Anhalten');
+  const z = sim2.kraft.zustand;
+  assert.ok(Math.abs(z.vx) < 1 && Math.abs(z.zh) < 1 && Math.abs(z.zf) < 1, 'Rumpf kommt nicht zur Ruhe');
+});
+
+test('Kraft-Rumpf: trunk, neck, head and tail never jerk through gaits and poses', () => {
+  const plan = [[0, 'walk'], [3, 'trot'], [6, 'pace'], [9, 'stand'], [12, 'sitz'], [15, 'trot'], [18, 'platz'], [21, 'walk']];
+  let P1, P2, i = 0, schlimmst = { a: 0 };
+  lauf(plan, 24, (p, t) => {
+    if (i++ % 2) return;   // frames at 60/s as the old tests count
+    const P = Object.fromEntries(['withers', 'hip', 'scapula', 'occiput', 'tail3'].map(n => [n, [p.joints[n].x + p.welt.x, p.joints[n].y]]));
+    if (P2) for (const n in P) {
+      const a = Math.hypot(P[n][0] - 2 * P1[n][0] + P2[n][0], P[n][1] - 2 * P1[n][1] + P2[n][1]);
+      if (a > schlimmst.a) schlimmst = { a, n, t };
+    }
+    P2 = P1; P1 = P;
+  });
+  assert.ok(schlimmst.a < 8, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei t=${schlimmst.t.toFixed(2)}`);
+});
