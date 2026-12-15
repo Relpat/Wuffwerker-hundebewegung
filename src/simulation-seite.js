@@ -39,9 +39,11 @@ function boden(weltX) {
   const [vx, vy, vw, vh] = VIEW;
   let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/><rect x="${vx}" y="${BODEN - 1}" width="${vw}" height="${vy + vh - BODEN + 1}" fill="#EFE5D5"/>`;
   // ground marks fixed in the world: they show how far Lenny travels
-  const start = Math.floor((vx + weltX) / ABSTAND) * ABSTAND;
-  for (let x = start; x < vx + vw + weltX + ABSTAND; x += ABSTAND) {
-    const px = (x - weltX).toFixed(1);
+  // uneven spacing: at gallop speed (≈ 80 px per frame) even marks would
+  // seem to stand still or run backwards (stroboscope)
+  const versatz = k => ((Math.imul(k, 2654435761) >>> 0) % 997) / 997 * 40;
+  for (let k = Math.floor((vx + weltX) / ABSTAND) - 1; k * ABSTAND < vx + vw + weltX + ABSTAND; k++) {
+    const px = (k * ABSTAND + versatz(k) - weltX).toFixed(1);
     s += `<rect x="${px}" y="${BODEN + 14}" width="22" height="3" rx="1.5" fill="#D6C5AA"/>`;
   }
   return s;
