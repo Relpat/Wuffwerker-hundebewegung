@@ -119,13 +119,24 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   const kJetzt = () => lerp(kVon, kZiel, smooth(kT));
   const steht = () => kJetzt() === 0 && BEINE.every(b => beine[b].zuHause);
 
-  // Before the first step from the stand the clocks are spread inside the
-  // stance in the gait's order, so the legs leave one after the other.
+  // Before the first step from the stand the clocks take the gait's own
+  // phase pattern (Patrick 15.12.2026: the pace start looked like flying when
+  // all four legs left one after the other within half a stride). One leg is
+  // about to lift; a leg whose gait phase would be in the air starts as just
+  // set down instead. The anchor is the leg that keeps most legs on the ground.
   function anlaufPhasen(gang) {
-    const g = GAITS[gang], o = BEINE.map(b => [b, frac(g.offsets[b])]).sort((a, c) => c[1] - a[1]);
-    const spanne = g.stance - ROLL - .02;
-    o.forEach(([b], i) => { Object.assign(beine[b], { p: spanne * (1 - i / 4), zuHause: false, ohneRoll: false, schwingt: false, los: null }); });
-    phase = beine[o[0][0]].p - frac(g.offsets[o[0][0]]);
+    const g = GAITS[gang], a = g.stance - ROLL - .02;
+    let best;
+    for (const anker of BEINE) {
+      const p = Object.fromEntries(BEINE.map(b => [b, frac(g.offsets[b] - g.offsets[anker] + a + 1e-9)]));
+      const luft = BEINE.filter(b => p[b] > a + 1e-6).length;
+      if (!best || luft < best.luft) best = { anker, p, luft };
+    }
+    for (const b of BEINE) {
+      const p = best.p[b] > a + 1e-6 ? 0 : best.p[b];
+      Object.assign(beine[b], { p, zuHause: false, ohneRoll: false, schwingt: false, los: null });
+    }
+    phase = a - frac(g.offsets[best.anker]);
   }
 
   function befehl(ziel) {
@@ -200,7 +211,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // The pull acts only in the swing: a stance then always lasts its
         // share of the period and the paw leaves the ground where the gait
         // says, never too far behind the body.
-        const rate = (halt ? NACHSETZEN : 1 + (L.schwingt ? clamp(2 * fehler, -KOPPLUNG, KOPPLUNG) : 0)) / g.period;
+        // While starting (slow body) a standing leg may wait as well: its
+        // paw hardly drifts back, and the legs find their order before the
+        // first flight phase can happen.
+        const zug = L.schwingt ? 1 : clamp(1 - 2 * k, 0, 1);
+        const rate = (halt ? NACHSETZEN : 1 + zug * clamp(2 * fehler, -KOPPLUNG, KOPPLUNG)) / g.period;
         L.p += dt * rate;
         L.rate = rate;
         // swing → stance: the paw lands where the swing ended
