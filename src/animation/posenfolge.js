@@ -69,7 +69,7 @@ export function versatz(A, B, anker) {
 }
 
 /** Bone-wise blend of two joint sets (B already shifted by dx). */
-function mischeKnochen(JA, JB, dx, teil) {
+function mischeKnochen(JA, JB, dx, teil, bogen = 0) {
   const J = {};
   const besuch = (n, w) => {
     for (const c of KINDER[n] || []) {
@@ -84,7 +84,7 @@ function mischeKnochen(JA, JB, dx, teil) {
   };
   for (const r of WURZELN) {
     const s = teil(r);
-    J[r] = { x: lerp(JA[r].x, JB[r].x + dx, s), y: lerp(JA[r].y, JB[r].y, s) };
+    J[r] = { x: lerp(JA[r].x, JB[r].x + dx, s), y: lerp(JA[r].y, JB[r].y, s) - bogen * Math.sin(Math.PI * s) };
     besuch(r);
   }
   return J;
@@ -98,9 +98,10 @@ function mischeKnochen(JA, JB, dx, teil) {
  *               schritte: { frontNear: [a, z], … } step windows of moving paws
  *               hub: step height in px
  *               anlauf: trunk eases in only and arrives moving (a gait takes over)
+ *               bogen: the trunk rises by this many px half way (a push up and over the paws)
  *               kleben: stepped paws follow their path by IK only and stick once set down
  */
-export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16, kleben = false, anlauf = false } = {}) {
+export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16, kleben = false, anlauf = false, bogen = 0 } = {}) {
   const dx = versatz(A, B, anker);
   const fenster = ([a, z]) => smooth((t - a) / (z - a));
   // anlauf: the trunk starts gently and arrives still moving (a gait follows)
@@ -116,7 +117,7 @@ export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {},
     const x = A.joints[n]?.x ?? xH;
     return lerp(sH, sV, clamp((x - xH) / (xV - xH), 0, 1));
   };
-  const J = mischeKnochen(A.joints, B.joints, dx, teil);
+  const J = mischeKnochen(A.joints, B.joints, dx, teil, bogen);
   const pfoten = {};
   for (const [bein, d] of Object.entries(BEIN)) {
     const a = A.joints[d.pfote], b = { x: B.joints[d.pfote].x + dx, y: B.joints[d.pfote].y };

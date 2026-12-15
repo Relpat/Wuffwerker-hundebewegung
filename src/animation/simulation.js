@@ -39,7 +39,7 @@ import { tailAt, tailAngles } from './tail.js';
 import { posedTrunk } from './assemble.js';
 import { pose as presetPose } from '../poses/presets.js';
 import { ablauf, zurueck } from '../poses/timing.js';
-import { BODEN_Y } from '../poses/generator.js';
+import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -108,6 +108,26 @@ export const POSEN_WEGE = Object.freeze({
 export const AUFBRUCH = Object.freeze({
   sitz: { anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, .95] }, schritte: { frontNear: [.25, .65], frontFar: [.45, .85] }, hub: 22, kleben: true, anlauf: true },
 });
+/** Leap into the run (Patrick 15.12.2026: "hinten abgestoßen und die
+ * Vorderpfoten strecken sich, wie so ein Sprung nach vorne, dann fängt das
+ * Laufen an"). From sit or down the hind legs push through while the hind
+ * paws stay on the floor, the forelegs stretch forward off the ground; at
+ * full stretch the run takes over: the forepaws are in their swing and land
+ * ahead, the hind paws roll off and follow. */
+export const SPRUNG_GAENGE = Object.freeze(['run']);
+export const ABSPRUNG = Object.freeze({
+  rumpf: { vorn: -5, hinten: -20, vor: 25, lende: -8 },
+  kopf: { hals: 6, kopf: -4 },
+  rute: 'happy',
+  beine: { vorn: { pfote: [115, -60] }, hinten: { pfote: [-95, 0] } },
+});
+export const SPRUNG_WEG = Object.freeze({ anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, 1] }, anlauf: true, bogen: 28 });
+export const SPRUNG_DAUER = Object.freeze({ sitz: .75, platz: .9 });
+/** Clock of the leap at which the run takes over (still moving). */
+export const SPRUNG_UEBERGABE = .96;
+/** Leg clock of the forepaws at the hand-over (their swing goes on to 1). */
+export const SPRUNG_SCHWUNG = .6;
+
 /** Smallest speed share the gait starts with out of a pose (the push). */
 export const KSTART_MIN = .12;
 export const AUFBRUCH_DAUER = Object.freeze({ sitz: 1.1 });
@@ -380,6 +400,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let aufstehRest = null;      // rest of the rising while the gait already starts
   const fertig = {};
   const ganz = name => fertig[name] ??= presetPose(name, 1);
+  const absprung = () => fertig['<absprung>'] ??= generatePose(ABSPRUNG, 1);
   const stehend = name => fertig['stand<' + name] ??= presetPose(name, zurueck(1));
   const dauer = (v, n) => POSEN_DAUER[`${v}>${n}`] ?? POSEN_DAUER[`${n}>${v}`] ?? 1.5;
 
@@ -393,6 +414,10 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
   /** Pose of a transition at t, its frame's world x and the world x of the target pose. */
   function uebergang(von, nach, t, gang = false) {
+    if (gang === 'sprung') {
+      const p = verbinde(ganz(von), absprung(), t, SPRUNG_WEG);
+      return { p, rahmen: posenWelt, ende: posenWelt + p.verbindung.dx };
+    }
     if (gang && nach === 'stand' && AUFBRUCH[von]) {
       const p = verbinde(ganz(von), stehend(von), t, AUFBRUCH[von]);
       return { p, rahmen: posenWelt, ende: posenWelt + p.verbindung.dx };
@@ -460,21 +485,25 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
   function posenSchritt(dt) {
     zeit += dt;
-    if (!lauf && plan.length) { const [v, n] = plan.shift(); const gang = !plan.length && n === 'stand' && GAENGE.includes(nachPose) && !!AUFBRUCH[v];
-      lauf = { von: v, nach: n, t: startT, dauer: gang ? AUFBRUCH_DAUER[v] : dauer(v, n), gang }; startT = 0; }
+    if (!lauf && plan.length) { const [v, n] = plan.shift(); const insGehen = !plan.length && n === 'stand' && GAENGE.includes(nachPose);
+      const gang = insGehen && SPRUNG_GAENGE.includes(nachPose) && SPRUNG_DAUER[v] ? 'sprung' : insGehen && !!AUFBRUCH[v];
+      lauf = { von: v, nach: n, t: startT, dauer: gang === 'sprung' ? SPRUNG_DAUER[v] : gang ? AUFBRUCH_DAUER[v] : dauer(v, n), gang }; startT = 0; }
     if (lauf) {
       lauf.t = Math.min(1, lauf.t + dt / lauf.dauer);
       const u = uebergang(lauf.von, lauf.nach, lauf.t, lauf.gang);
       // Getting up into a gait (Patrick 15.12.2026: no stop in between): once
       // the paws are home the gait takes over, the rest of the rising runs on
       // as a hip and shoulder offset that fades while Lenny starts to move.
-      if (lauf.nach === 'stand' && nachPose && GAENGE.includes(nachPose) && !plan.length && lauf.t >= aufsprung(lauf.von, lauf.gang)) {
+      if (lauf.nach === 'stand' && nachPose && GAENGE.includes(nachPose) && !plan.length && lauf.t >= (lauf.gang === 'sprung' ? SPRUNG_UEBERGABE : aufsprung(lauf.von, lauf.gang))) {
         aufstehRest = aufstehen(lauf, u);
+        const sprung = lauf.gang === 'sprung';
+        // paws in the world at the hand-over (the leap leaves them anywhere)
+        const pfoten = sprung ? Object.fromEntries(Object.entries(BEIN).map(([b, d]) => [b, { x: u.p.joints[d.pfote].x + u.rahmen, y: u.p.joints[d.pfote].y }])) : null;
         posenWelt = u.ende; haltung = 'stand';
         // the body keeps the forward speed it had while rising
-        const kStart = clamp(aufstehRest.vX / tempoVon(nachPose), KSTART_MIN, .6);
+        const kStart = clamp(aufstehRest.vX / tempoVon(nachPose), KSTART_MIN, sprung ? .95 : .6);
         lauf = null;
-        return zumGang(dt, aufstehRest.dx, kStart);
+        return zumGang(dt, aufstehRest.dx, kStart, pfoten);
       }
       if (lauf.t >= 1) { posenWelt = u.ende; haltung = lauf.nach; lauf = null; }
       return posenPose(u.p, u.rahmen, false);
@@ -483,7 +512,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return posenPose(ganz(haltung), posenWelt, true);
   }
 
-  function zumGang(dt, dx = 0, kStart = 0) {
+  function zumGang(dt, dx = 0, kStart = 0, pfoten = null) {
     {
       // back on four paws: the gait simulation takes over where the dog stands
       // (body still dx behind its stand place while rising into a gait)
@@ -492,6 +521,17 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       for (const b of BEINE) Object.assign(beine[b], { x: posenWelt + zentrum(b, 'stand', FAR_BIND), zuHause: true, schwingt: false, los: null, p: 0, ohneRoll: false });
       gangBefohlen = 'stand';
       if (nachPose && nachPose !== 'stand') { gangBefehl(nachPose); kVon = Math.max(kVon, kStart); }
+      if (pfoten) {
+        // out of the leap: forepaws in the air swing on to land ahead, hind
+        // paws on the floor roll off next; the clock follows the near forepaw
+        const g = GAITS[nachPose];
+        for (const b of BEINE) {
+          const L = beine[b], q = pfoten[b];
+          if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false }, zuHause: false });
+          else Object.assign(L, { x: q.x, p: Math.max(0, g.stance - ROLL - (b === 'hindFar' ? .06 : 0)), schwingt: false, los: null, zuHause: false, ohneRoll: false });
+        }
+        phase = frac(SPRUNG_SCHWUNG - offset.frontNear);
+      }
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);
     }
