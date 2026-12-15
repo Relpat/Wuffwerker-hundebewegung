@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PRESETS, pose as rigPose, ruteWedel } from '../src/poses/presets.js';
 import { verschiebe } from '../src/poses/generator.js';
+import { MOMENTE, momentPose } from '../src/poses/momente.js';
 
 /** Still image of a pose: the paws stick to the floor in a transition, so
  * the whole dog moves (`verschub`); a still stays where the Baukasten
@@ -53,6 +54,13 @@ export function exportPosen() {
     }
     const atem = { dauer, kopf: [+(ein.kopf.x - kopf.x).toFixed(1), +(ein.kopf.y - kopf.y).toFixed(1)] };
     posen[name] = { label: p.label, gruppe: p.gruppe, text: p.text, layers, kopf, atem, rute: { dauer: ruteDauer } };
+  }
+  // Moments out of the simulation (momente.js): recomputed from their
+  // recipe, a frozen instant without breathing or idle tail.
+  for (const [name, m] of Object.entries(MOMENTE)) {
+    if (posen[name]) throw new Error('Moment heißt wie eine Pose: ' + name);
+    const { layers, kopf } = lennyLayers(momentPose(m));
+    posen[name] = { label: m.label, gruppe: m.gruppe, text: m.text, layers, kopf, moment: true };
   }
   return {
     hinweis: 'Erzeugt von Relpat/Wuffwerker-hundebewegung (scripts/export-baukasten.mjs). Nicht von Hand ändern.',

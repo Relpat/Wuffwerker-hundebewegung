@@ -267,7 +267,8 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   // The head rides on the breath: up and a little back when breathing in.
   const a = headAnchor(pose, project);
   const kopf = atem ? { ...a, x: r1(a.x - atem * .25), y: r1(a.y - atem * .45), dreh: r1(a.dreh - atem * .3) } : a;
-  return { layers, kopf: { ...kopf, mimik } };
+  // head extras of a simulation moment (blick, ohrSchwung, momente.js)
+  return { layers, kopf: { ...kopf, ...(pose.render?.kopf || {}), mimik } };
 }
 
 /** Lenny look as SVG <g> (no <svg> wrapper). `kopf` draws the head from the
