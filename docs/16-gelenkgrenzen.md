@@ -90,3 +90,10 @@ Folge: Die Endposen stehen jetzt an anderer Stelle (Sitz 8 cm, Platz 15 cm, Spie
 - Vorher: Spitze 2,8 m/s und rund 55 g am Schwungbeginn. Jetzt höchstens etwa 1,1 m/s relativ zum Körper, Beschleunigung etwa 1,3 g (Schritt), 2 g (Trab), 4 g (Laufen).
 - Schrittlängen größer, Standmitte hinter Hüfte und Schulterblatt. Hüfte schwingt im Schritt 39°, im Laufen 40° (Studien 43–53°). Die Vorschau „Große Schritte“ ist damit Standard, der Schalter entfällt.
 - Hüfte weit gestreckt: Umriss an Oberschenkel-Rückseite und Rutenansatz bleibt gerade (wie beim Schlafen).
+
+## Gang: Hinterbeine und Zehen, Dauer und Energie (Patrick 15.12.2026)
+
+- Hinterbeine wirkten im Gang steif: Knie und Sprunggelenk beugten erst spät im Schwung. Jetzt hebt die Hinterpfote früher und höher ab (`HIND_HUB` 1,2, `HIND_FRUEH` .45 in gaits.js). Trab: Knie bis ≈ 93°, Sprunggelenk ≈ 105° in der Schwungmitte.
+- Zehen vorn und hinten: kleben beim Abrollen am Boden, lösen sich zuletzt, hängen im Schwung locker nach unten (`ZEHEN_HAENGEN` 78°, höchstens `ZEHEN_MAX` 35° gegen die Pfote gedreht) und liegen beim Aufsetzen wieder flach. Hängende Zehen reichen nie unter den Boden.
+- Fernes Hinterbein: Sprunggelenk-Umriss nutzt die Winkelhalbierende (kein Überschlag bei starker Beugung).
+- Jede Pose hat eine Dauer `dauer: [munter, träge]` in Sekunden (Schätzung). `ENERGIE` 0 (träge) … 1 (munter) wählt die Dauer dazwischen und wie kräftig der Übergang anzieht und nachfedert (timing.js `dauerBei`, `ablauf(t, art, energie)`). Generator-Seite: Regler „Energie“.

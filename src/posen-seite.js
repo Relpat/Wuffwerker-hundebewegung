@@ -4,7 +4,7 @@
 import { PRESETS, pose, presetSpec, ruteWedel } from './poses/presets.js';
 import { EXPRESSIONS } from './animation/tail.js';
 import { lennyGroup, atemFuer, atemKurve, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
-import { ablauf } from './poses/timing.js';
+import { ablauf, dauerBei } from './poses/timing.js';
 import { poseSvg } from '../scripts/svg.mjs';
 import { lennyKopf, mimiken, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { farben as baukastenFarben } from './vendor/baukasten/stil.mjs';
@@ -68,6 +68,9 @@ function baueRegler() {
   $('#pg-svg').addEventListener('click', herunterladen);
   $('#pg-kopieren').addEventListener('click', kopieren);
   $('#pg-abspielen').addEventListener('click', abspielen);
+  // energy: tired … lively, sets duration and snap of the transition
+  const energieText = e => e < .25 ? 'träge' : e < .45 ? 'ruhig' : e <= .55 ? 'mittel' : e < .8 ? 'munter' : 'aufgedreht';
+  $('#pg-energie').addEventListener('input', e => { $('#pg-energie-wert').textContent = energieText(+e.target.value); });
 }
 
 function setze(key, v) {
@@ -140,11 +143,12 @@ async function kopieren() {
 let spielt = false;
 function abspielen() {
   if (ruhig()) { anteil = 1; $('#pg-anteil').value = 1; zeichne(); return; }
-  const start = performance.now(), dauer = 1100;
+  const energie = +$('#pg-energie').value;
+  const start = performance.now(), dauer = 1000 * dauerBei(PRESETS[name]?.dauer, energie);
   spielt = true;
   const schritt = t => {
     const z = Math.min(1, (t - start) / dauer);
-    anteil = ablauf(z, 'versatz');
+    anteil = ablauf(z, 'versatz', energie);
     $('#pg-anteil').value = Math.min(1, anteil.rumpf);
     zeichne();
     if (z < 1) requestAnimationFrame(schritt);

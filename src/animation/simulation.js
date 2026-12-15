@@ -33,7 +33,7 @@
  */
 import { JOINTS, FAR_BIND as DEFAULT_FAR_BIND } from '../skeleton/stand.js';
 import { FRONT, HIND } from '../skeleton/limbs.js';
-import { GAITS, ROLL, ROLL_MAX, placeLimbs, gangAbschluss } from './gaits.js';
+import { GAITS, ROLL, ROLL_MAX, HIND_HUB, HIND_FRUEH, placeLimbs, gangAbschluss } from './gaits.js';
 import { TORSO_PARAMS, trunkPose } from './body.js';
 import { tailAt, tailAngles } from './tail.js';
 import { posedTrunk } from './assemble.js';
@@ -280,14 +280,16 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         x = lerp(start.x, L.ziel, s);
         // Short steps (starting, stopping, squaring up) lift and fold less.
         const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => GAITS[x].stride)), HUB_MIN, 1);
-        y = start.dy * (1 - smooth(u)) - g.lift * f * Math.sin(Math.PI * u) ** 2;
+        // hind paws: higher and picked up early (as pawPath in gaits.js)
+        const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = VORN(b) ? u : u + HIND_FRUEH * u * (1 - u);
+        y = start.dy * (1 - smooth(u)) - hub * f * Math.sin(Math.PI * wu) ** 2;
         const ra = L.los.gerollt ? 1 : 0;
         path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
       }
       path.ax = x - weltX;
-      path.y = y; // placeLimbs lifts hind paws by 70 % of this (as in poseAt)
+      path.y = y;
       paths[b] = path;
-      pfoten[b] = { x, y: STAND_Y(b, FAR_BIND) + (VORN(b) ? y : y * .7), steht: path.u === 0, zuHause: L.zuHause };
+      pfoten[b] = { x, y: STAND_Y(b, FAR_BIND) + y, steht: path.u === 0, zuHause: L.zuHause };
     }
 
     // Trunk, head and tail: the gaits' motion, scaled by the speed share.

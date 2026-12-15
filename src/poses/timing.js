@@ -27,19 +27,34 @@ export const ARTEN = Object.freeze({
   versatz: { label: 'Schwung mit Versatz', text: 'Rumpf führt, Kopf und Rute folgen und federn nach.' },
 });
 
+/** Energy of the dog (Patrick 15.12.2026): 0 = tired and sluggish,
+ * 1 = lively. It sets how long a transition takes (within each pose's
+ * `dauer: [fast, slow]` in seconds) and how snappy it is: a tired dog eases
+ * in and hardly overshoots, a lively one accelerates hard and springs back. */
+export const ENERGIE = Object.freeze({ min: 0, max: 1, standard: .5 });
+const e01 = e => clamp01(e ?? ENERGIE.standard);
+/** Duration (s) of a transition for `dauer` [fast, slow] at energy e. */
+export function dauerBei(dauer = [.8, 1.4], energie) {
+  const [schnell, langsam] = dauer;
+  return langsam + (schnell - langsam) * e01(energie);
+}
+
 /** Amount for generatePose at clock t (0…1) of a transition. */
-export function ablauf(t, art = 'versatz') {
+export function ablauf(t, art = 'versatz', energie) {
   if (art === 'gleichmaessig') return clamp01(t);
-  if (art === 'schwung') { const v = schwung(t); return { rumpf: v, kopf: v, rute: v }; }
+  const e = e01(energie);
+  // tired: gentle start (lower power), small overshoot; lively: the opposite
+  const potenz = 1.6 + 1.6 * e, k = .3 + 1.4 * e;
+  if (art === 'schwung') { const v = schwung(t, { potenz, nach: .05 * k }); return { rumpf: v, kopf: v, rute: v }; }
   return {
-    rumpf: schwung(teil(t, VERSATZ.rumpf), { nach: .03 }),
-    kopf: schwung(teil(t, VERSATZ.kopf), { nach: .07 }),
-    rute: schwung(teil(t, VERSATZ.rute), { nach: .12 }),
+    rumpf: schwung(teil(t, VERSATZ.rumpf), { nach: .03 * k, potenz }),
+    kopf: schwung(teil(t, VERSATZ.kopf), { nach: .07 * k, potenz }),
+    rute: schwung(teil(t, VERSATZ.rute), { nach: .12 * k, potenz }),
   };
 }
 
 /** Same transition backwards (pose → stand). */
-export function zurueck(t, art = 'versatz') {
-  const a = ablauf(t, art);
+export function zurueck(t, art = 'versatz', energie) {
+  const a = ablauf(t, art, energie);
   return typeof a === 'number' ? 1 - a : Object.fromEntries(Object.entries(a).map(([k, v]) => [k, 1 - v]));
 }
