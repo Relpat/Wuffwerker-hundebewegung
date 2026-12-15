@@ -84,7 +84,11 @@ export const POSEN = Object.freeze(['sitz', 'platz', 'pfote']);
 export const VORSITZ = 9;
 const VOR_ZEIT = .4;
 /** Share of the getting-up after which a waiting gait takes over (paws home). */
-export const AUFSPRUNG = .74;
+// Getting up into a gait: the gait takes over as soon as all four paws are
+// home (`aufsprung`), not when the rising has ended. AUFSPRUNG_TOLERANZ in px.
+export const AUFSPRUNG_TOLERANZ = 2;
+/** Seconds in which the rest of the pose (tilt, leg angles) fades into the gait. */
+export const KORR_ZEIT = .25;
 /** Seconds per pose transition (either direction). */
 export const POSEN_DAUER = Object.freeze({ 'stand>sitz': 1.3, 'stand>platz': 2.1, 'stand>pfote': 2.0, 'sitz>platz': 1.8, 'sitz>pfote': 1.0 });
 /** Direct moves between floor poses (pose → pose, posenfolge.js). */
@@ -305,9 +309,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     const rest = aufstehRest;
     if (rest) {
       rest.t = Math.min(1, rest.t + dt / rest.dauer);
-      const f = 1 - smooth(rest.t);
-      restH = rest.huefte * f; restS = rest.schulter * f;
-      if (rest.t >= 1) aufstehRest = null;
+      rest.zeit = (rest.zeit || 0) + dt;
+      // Hermite: starts with the speed the rising had, ends at rest.
+      const s = rest.t, D = rest.dauer, h0 = 2 * s ** 3 - 3 * s * s + 1, h1 = (s ** 3 - 2 * s * s + s) * D;
+      restH = rest.huefte * h0 + rest.vH * h1; restS = rest.schulter * h0 + rest.vS * h1;
+      if (rest.t >= 1 && rest.zeit >= KORR_ZEIT) aufstehRest = null;
     }
     const body = { hipY: bob + pitch + vor + restH, shoulderY: bob - pitch + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 || restH !== 0 || restS !== 0 };
     const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
@@ -326,11 +332,21 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     // Rest of the getting-up: neck, head and tail still come from the pose
     // and fade into the gait's own carriage.
     if (rest) {
-      const P = uebergang(rest.von, 'stand', lerp(rest.t0, 1, rest.t)).p.joints;
+      const P = uebergang(rest.von, 'stand', Math.min(1, rest.t0 + rest.t * rest.dauer / rest.posenDauer)).p.joints;
       mischeZweige(joints, P, ['withers', 'tailRoot', 'pelvis'], 1 - smooth(rest.t), ['scapula', 'farScapula', 'hip', 'farHip', 'tailRoot', 'ilium']);
     }
     const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
     const correctives = gangAbschluss(joints);
+    // Whatever still differs from the rising pose at the hand-over (trunk
+    // tilt, leg angles) fades out quickly instead of jumping.
+    if (rest) {
+      if (!rest.korr) {
+        rest.korr = {};
+        for (const [n, q] of Object.entries(rest.naechste)) if (joints[n]) rest.korr[n] = { x: q.x - weltX - joints[n].x, y: q.y - joints[n].y };
+      }
+      const f = 1 - smooth(Math.min(1, (rest.zeit - dt) / KORR_ZEIT));
+      for (const [n, d] of Object.entries(rest.korr)) { joints[n].x += d.x * f; joints[n].y += d.y * f; }
+    }
     const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
     return {
       mode: 'simulation', time: zeit, joints, trunk, body, head, support, targetError, farBind: FAR_BIND, correctives,
@@ -394,6 +410,35 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return { ...p, time: zeit, welt: { x: rahmen, tempo: 0, anteil: 0, mix: {}, befohlen, steht: ruhig, haltung: lauf ? null : haltung, pfoten, blick: 0 } };
   }
 
+  /** Clock of the pose → stand transition at which all paws are home. */
+  const aufsprungT = {};
+  function aufsprung(von) {
+    if (aufsprungT[von] != null) return aufsprungT[von];
+    const S = presetPose(von, zurueck(1)).joints;
+    let t = .2;
+    for (; t < 1; t += .01) {
+      const J = presetPose(von, zurueck(t)).joints;
+      if (Object.values(BEIN).every(d => Math.hypot(J[d.pfote].x - S[d.pfote].x, J[d.pfote].y - S[d.pfote].y) <= AUFSPRUNG_TOLERANZ)) break;
+    }
+    return (aufsprungT[von] = Math.min(t, 1));
+  }
+
+  /** What is left of the rising when the gait takes over: offsets and speeds
+   * (px, px/s) of hip, shoulder and body, and how long they take to fade. */
+  function aufstehen(l) {
+    const h = .01, A = uebergang(l.von, 'stand', l.t).p.joints, B = uebergang(l.von, 'stand', Math.min(1, l.t + h)).p.joints;
+    const zeitH = h * l.dauer;
+    const huefte = A.hip.y - JOINTS.hip[1], schulter = A.scapula.y - JOINTS.scapula[1];
+    const vH = (B.hip.y - A.hip.y) / zeitH, vS = (B.scapula.y - A.scapula.y) / zeitH, vX = (B.withers.x - A.withers.x) / zeitH;
+    // long enough that the Hermite curve does not overshoot (|v·D| ≤ 2|r|)
+    const D = clamp(1.6 * Math.max(Math.abs(huefte) / Math.max(1, Math.abs(vH)), Math.abs(schulter) / Math.max(1, Math.abs(vS))), .05, 1);
+    const vHk = clamp(vH, -2 * Math.abs(huefte) / D, 2 * Math.abs(huefte) / D), vSk = clamp(vS, -2 * Math.abs(schulter) / D, 2 * Math.abs(schulter) / D);
+    // the rising pose of this frame in world x: the gait's first frame shows it
+    const dx = A.withers.x - JOINTS.withers[0];
+    const naechste = Object.fromEntries(Object.entries(A).map(([n, q]) => [n, { x: q.x + posenWelt, y: q.y }]));
+    return { naechste, huefte, schulter, vH: vHk, vS: vSk, vX, dx, t: 0, dauer: D, von: l.von, t0: l.t, posenDauer: l.dauer };
+  }
+
   function posenSchritt(dt) {
     zeit += dt;
     if (!lauf && plan.length) { const [v, n] = plan.shift(); lauf = { von: v, nach: n, t: startT, dauer: dauer(v, n) }; startT = 0; }
@@ -403,11 +448,13 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       // Getting up into a gait (Patrick 15.12.2026: no stop in between): once
       // the paws are home the gait takes over, the rest of the rising runs on
       // as a hip and shoulder offset that fades while Lenny starts to move.
-      if (lauf.nach === 'stand' && nachPose && GAENGE.includes(nachPose) && !plan.length && lauf.t >= AUFSPRUNG) {
-        const J = u.p.joints;
-        aufstehRest = { huefte: J.hip.y - JOINTS.hip[1], schulter: J.scapula.y - JOINTS.scapula[1], t: 0, dauer: Math.max(.35, (1 - lauf.t) * lauf.dauer * 1.4), von: lauf.von, t0: lauf.t };
-        posenWelt = u.ende; haltung = 'stand'; lauf = null;
-        return zumGang(dt);
+      if (lauf.nach === 'stand' && nachPose && GAENGE.includes(nachPose) && !plan.length && lauf.t >= aufsprung(lauf.von)) {
+        aufstehRest = aufstehen(lauf);
+        posenWelt = u.ende; haltung = 'stand';
+        // the body keeps the forward speed it had while rising
+        const kStart = clamp(aufstehRest.vX / tempoVon(nachPose), 0, .6);
+        lauf = null;
+        return zumGang(dt, aufstehRest.dx, kStart);
       }
       if (lauf.t >= 1) { posenWelt = u.ende; haltung = lauf.nach; lauf = null; }
       return posenPose(u.p, u.rahmen, false);
@@ -416,14 +463,15 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return posenPose(ganz(haltung), posenWelt, true);
   }
 
-  function zumGang(dt) {
+  function zumGang(dt, dx = 0, kStart = 0) {
     {
       // back on four paws: the gait simulation takes over where the dog stands
+      // (body still dx behind its stand place while rising into a gait)
       modus = 'gang';
-      weltX = posenWelt;
-      for (const b of BEINE) Object.assign(beine[b], { x: weltX + zentrum(b, 'stand', FAR_BIND), zuHause: true, schwingt: false, los: null, p: 0, ohneRoll: false });
+      weltX = posenWelt + dx;
+      for (const b of BEINE) Object.assign(beine[b], { x: posenWelt + zentrum(b, 'stand', FAR_BIND), zuHause: true, schwingt: false, los: null, p: 0, ohneRoll: false });
       gangBefohlen = 'stand';
-      if (nachPose && nachPose !== 'stand') gangBefehl(nachPose);
+      if (nachPose && nachPose !== 'stand') { gangBefehl(nachPose); kVon = Math.max(kVon, kStart); }
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);
     }

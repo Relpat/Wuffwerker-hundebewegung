@@ -154,16 +154,30 @@ test('S3: while braking for a sit the hip already sinks', () => {
   assert.ok(tief > 3, `Hüfte nur ${tief.toFixed(1)} px tiefer`);
 });
 
-test('S3: from sit or down straight into a gait, without a stop in the stand', () => {
-  for (const [pose, gang] of [['sitz', 'run'], ['platz', 'trot']]) {
-    let letztePose = 0, anlauf = null, bewegt = false;
-    lauf([[0, pose], [5, gang]], 9, (p, t) => {
-      if (t < 5) return;
-      if (p.welt.haltung !== undefined) letztePose = t; // still in the pose part
-      if (p.welt.tempo > 0 && anlauf === null) { anlauf = t; bewegt = true; }
+test('S3: from sit or down straight into a gait, the body never pauses', () => {
+  // Patrick 15.12.2026: "immer noch ein Haken zwischendurch". The rising
+  // pose came to rest before the gait started. Now, once the body moves,
+  // the withers (world) or the hip keep moving every frame, and the speed
+  // of the hip changes smoothly at the hand-over.
+  for (const [pose, gang] of [['sitz', 'run'], ['platz', 'trot'], ['sitz', 'walk'], ['platz', 'run']]) {
+    let vorher = null, vorV = null, angefangen = false, still = 0, ruck = 0, anlauf = false;
+    lauf([[0, pose], [5, gang]], 8, (p, t) => {
+      if (t < 5 || anlauf) return;
+      const J = p.joints, w = p.welt;
+      const jetzt = { x: w.x + J.withers.x, y: J.hip.y };
+      if (vorher) {
+        const v = { x: jetzt.x - vorher.x, y: jetzt.y - vorher.y };
+        const schnell = Math.hypot(v.x, v.y);
+        if (schnell > 1) angefangen = true;
+        else if (angefangen) still++;
+        if (vorV) ruck = Math.max(ruck, Math.hypot(v.x - vorV.x, v.y - vorV.y));
+        vorV = v;
+      }
+      vorher = jetzt;
+      if (w.tempo > 0 && w.anteil > .7) anlauf = true;
     });
-    const stillstand = Math.round((anlauf - letztePose) * 60) - 1;
-    assert.ok(bewegt, `${pose} → ${gang}: läuft nicht an`);
-    assert.equal(stillstand, 0, `${pose} → ${gang}: ${stillstand} Bilder Stillstand`);
+    assert.ok(anlauf, `${pose} → ${gang}: läuft nicht an`);
+    assert.equal(still, 0, `${pose} → ${gang}: ${still} Bilder Pause`);
+    assert.ok(ruck < 5, `${pose} → ${gang}: Ruck ${ruck.toFixed(1)} px/Bild`);
   }
 });
