@@ -137,4 +137,22 @@ Patrick: „die Beine stoßen sich ab und dadurch ergeben sich alle anderen Bewe
 
 Abgestimmt (Tests `tests/kraftrumpf.test.js`): Stehen in Ruhe; Gehen 0,31 und 1,3 m/s, Trab 0,69 und 2,4, Passgang 0,49 und 2,0: Tempo ±4 %, Rumpf −4 … +12 px, Nicken < 3°, IK < 1,5 px, Gelenke in Grenzen, nichts unter dem Boden, Pfoten kleben; Tempo springt nie (< 6 m/s²); Anhalten, Sitz, Aufstehen in Trab; kein Ruck über Gänge und Posen (< 8 px/Bild², wie kinematisch).
 
-Offen (K2): Laufen und Galopp. Gemessen: Galopp 5,5 m/s schwingt 30 px, Tempo bis 20 % zu hoch; Laufen bei 0,8 m/s ist physikalisch nicht machbar (Gangtabelle: 0,5 s Flug je Körperende, Fall um 40 px). Vorschlag: Laufen ab etwa 2 m/s, Bodenanteil und Takt der Laufgänge aus der Physik statt aus der Tabelle. Mit `antrieb: 'kraft'` scheitern 14 der 29 älteren Simulationstests, fast alle bei Laufen/Galopp; sie laufen deshalb weiter kinematisch.
+### K2: Laufen und Galopp (15.12.2026)
+
+- **Laufen ab 2 m/s** (`KRAFT_MIN`): Laut Gangtabelle bleibt bei 0,8 m/s jedes Körperende 0,5 s in der Luft, ein Fall um 40 px. Darunter trabt Lenny.
+- **Sprungschub:** Die stehenden Pfoten geben zusammen den Stoß, der den Körper durch die nächste Flugphase trägt und wieder auf seiner Höhe landet. Die Zeiten (Rest der Bodenzeit, Flugzeit bis zur nächsten Landung) kommen aus den Bein-Uhren.
+- **Kraft hebt den ganzen Rumpf** (`MITTE` 0,8): Hunde richten die Bodenkraft im Galopp ungefähr auf den Schwerpunkt (Walter & Carrier 2007). Ein Stoß hebt beide Enden nach ihrer Masse, nur 20 % bleiben beim eigenen Ende (der Rumpf schaukelt leicht). Ein starrer Rumpf nickte vorher ±17° und schlug an.
+- **Waagrecht** wirkt die Kraft entlang des Beins. Zielte sie auf den Schwerpunkt, lief der Galopp 12 % zu schnell (die Hinterpfoten weit hinten schieben zu stark).
+- **Neuer Gang startet beim echten Tempo:** Jeder Wechsel (und das Auslaufen beim Anhalten) beginnt beim Tempo, das der Körper hat. Aus dem Laufen läuft Lenny im Trab aus, das Gehen ist zu langsam. Vorher fiel der Plan schneller ab, als die Beine bremsen konnten, und alle Beine standen außer Reichweite.
+- **Bein hebt vor dem Überstrecken ab:** Ein stehendes Bein, das gleich weiter als seine Reichweite gestreckt wäre (`LOS_RAND` 5 px, mit dem Weg während des Abrollens), beginnt sofort abzurollen; seine Uhr holt auf.
+- **Ruhe:** Steht Lenny auf vier Pfoten und ist fast still, halten Haftreibung und Gelenke den Rumpf fest (kein endloses Kriechen).
+- **Tempo-Regler** summiert den Fehler nur bei gleichbleibendem Wunschtempo (beim Bremsen lief er sonst auf, Lenny lief nach dem Anhalten rückwärts).
+- **Galopp tiefer** (`KRAFT_SENKUNG` 1,8 × `SENKUNG`), sonst erreichen die Beine ihre Abdrücke nicht.
+- Gehen: der Rumpf folgt nur 40 % des Bogens einer geraden Stütze (`BOGEN`); die gebeugten Gelenke nehmen den Rest auf.
+
+Gemessen im gleichmäßigen Lauf (Kraft-Rumpf): Laufen 2 und 3,4 m/s und Galopp 3 m/s: Tempo ±5 %, IK < 4 px, Pfoten kleben, nichts unter dem Boden (Tests). Galopp 5,5 m/s: Tempo 5,35–5,64, IK bis 5 px in 1 % der Bilder; 8 m/s: IK bis 20 px in 5 % der Bilder.
+
+Offen (K3):
+- Galopp über etwa 4 m/s: Die Hinterbeine erreichen ihre Abdrücke nicht rechtzeitig (Pfote landet zu kurz, steht dann bis 190 px hinter der Hüfte).
+- Mit `antrieb: 'kraft'` scheitern noch 13 der 29 älteren Simulationstests: Start aus dem Stand (Pfote schwingt kurz zurück), Absprung aus Sitz/Platz ins Laufen (Ruck), Wechsel mit Galopp (IK), Haut-Ruck bei Laufen → Trab. Zwei Tests setzen das alte Verhalten voraus (Laufen ab 0,81 m/s; Tempo ändert sich je Bild höchstens um 2,5 m/s² – im Kraft-Rumpf schwankt das Tempo innerhalb eines Schritts natürlich).
+- Vorschlag K3: Die Bein-Uhren folgen dem echten Körpertempo statt dem geplanten. Dann passen Schrittlänge und Bodenzeit immer zum Körper; die meisten offenen Punkte gehen auf diese Lücke zurück.

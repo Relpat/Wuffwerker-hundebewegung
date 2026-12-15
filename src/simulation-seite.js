@@ -157,7 +157,7 @@ function regler() {
     $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · Laufen bis ${zahl(TEMPO.run.max)} · dann Galopp`;
     return;
   }
-  const T = TEMPO[g];
+  const T = TEMPO[g] && sim.bereich(g);
   if (!T) {
     fahrt.disabled = true;
     $('#sim-fahrt-bereich').textContent = 'erst eine Gangart wählen';

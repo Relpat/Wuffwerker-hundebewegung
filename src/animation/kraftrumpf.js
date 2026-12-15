@@ -49,6 +49,9 @@ export const RUECKEN_FEDER = 220, RUECKEN_DAEMPFUNG = 14;
 /** Share of a bounding push that lifts the whole trunk (the rest lifts
  * the leg's own end; Schätzung, sets how much Lenny rocks in the gallop). */
 export const MITTE = .8;
+/** How much of a straight strut's arc the walking trunk follows (the rest
+ * the bent joints take up; dogs lift their trunk 1 to 2 cm per step). */
+export const BOGEN = .4;
 /** Friction of a paw on the ground (grass, dry). */
 export const MU = .9;
 /** Leg reflex: spring (1/s²) and damping (1/s) per standing leg on the
@@ -58,11 +61,13 @@ export const BEIN_FEDER = 900, BEIN_DAEMPFUNG = 60;
 export const TEMPO_ZUG = 5;
 /** … and of the speed error summed up over time (1/s²): the legs' own
  * leaning pushes a little in the trot; the muscles learn to hold against it. */
-export const TEMPO_NACH = 4;
+export const TEMPO_NACH = 8;
 /** Standing: pull towards the place over the paws (1/s²) and damping (1/s). */
 export const STAND_ZUG = 30, STAND_DAEMPFUNG = 10;
 /** Strongest push of one leg, in multiples of the body weight. */
 export const MAX_KRAFT = 3.2;
+/** Below this speed (px/s) a trunk standing on four paws comes to rest. */
+const RUHE_V = 1.5;
 /** Largest internal time step, s. */
 const H_MAX = 1 / 240;
 /** Hard limits of the height of each end (px, + = lower than in the stand). */
@@ -121,18 +126,15 @@ export function kraftRumpf({ x = 0, vx = 0 } = {}) {
       // that of a straight strut over the paw (the body vaults over its
       // legs, highest when the leg is upright); bounding: the stand height.
       const strut = b.paw.y - Math.sqrt(Math.max(0, b.laenge ** 2 - dx * dx));
-      const soll = lerp(strut, b.pivot.y, flug) + zZiel;
+      const soll = lerp(lerp(b.pivot.y, strut, BOGEN), b.pivot.y, flug) + zZiel;
       const vy = s[E.v];
       const reflex = E.m * (1 - .7 * flug) * (BEIN_FEDER * (piv.y - soll) + BEIN_DAEMPFUNG * vy);
       const fv = clamp(ff + reflex, 0, MAX_KRAFT * G);
-      // Direction of the push. Standing and walking: along the leg (its
-      // vertical part fv brings a horizontal part with it). Bounding: dogs
-      // aim the ground force at the centre of mass (Walter & Carrier 2007,
-      // gallop): the hind legs push it forward, the forelegs brake, and
-      // the trunk is lifted as a whole instead of being tipped over.
-      const sx = s.x + SCHWERPUNKT.x, sy = SCHWERPUNKT.y + zM;
-      const fxBein = fv * dx / -dy, fxMitte = fv * (sx - b.paw.x) / (b.paw.y - sy);
-      out.push({ ...b, fy: -fv, fx: lerp(fxBein, fxMitte, flug), piv, ende: E === ENDE.vorn ? 'vorn' : 'hinten' });
+      // The push runs along the leg: its vertical part fv brings a
+      // horizontal part (braking while the paw is ahead of the pivot,
+      // pushing once it is behind). Aiming it at the centre of mass instead
+      // made the gallop 12 % too fast (hind paws far behind push too hard).
+      out.push({ ...b, fy: -fv, fx: fv * dx / -dy, piv, ende: E === ENDE.vorn ? 'vorn' : 'hinten' });
       last += fv;
     }
     // horizontal push or brake (muscles), shared by load, friction-limited
@@ -148,8 +150,10 @@ export function kraftRumpf({ x = 0, vx = 0 } = {}) {
       // starting, the muscles hold the legs as struts and set the speed
       f.fxGes = clamp(f.fx * flug + anteil * wunsch, -MU * -f.fy, MU * -f.fy);
       fx += f.fxGes;
-      // a push aimed at the centre of mass lifts both ends by their mass;
-      // a little of it stays with the leg's own end (the trunk rocks)
+      // Bounding: dogs aim the ground force near the centre of mass
+      // (Walter & Carrier 2007, gallop), so a push lifts both ends by their
+      // mass instead of tipping the trunk over; a little of it stays with
+      // the leg's own end (the trunk rocks)
       const mitte = MITTE * flug;
       fyEnde[f.ende] += f.fy * (1 - mitte);
       fyEnde.vorn += f.fy * mitte * ENDE.vorn.m;
@@ -165,11 +169,21 @@ export function kraftRumpf({ x = 0, vx = 0 } = {}) {
   }
 
   function schritt(dt, beine, o) {
+    // Standing still on four planted paws: once the trunk has settled,
+    // static friction and the locked joints hold it (no endless creeping).
+    const still = o.halt && beine.length === 4 && beine.every(b => b.s == null);
+    if (still && (S.ruht || (Math.abs(S.vx) < RUHE_V && Math.abs(S.vzh) < RUHE_V && Math.abs(S.vzf) < RUHE_V && Math.abs((o.xSoll ?? S.x) - S.x) < .5))) {
+      S.ruht = true; S.vx = S.vzh = S.vzf = 0; S.fehler = 0;
+      kraefte = kraft(S, beine, o).out;
+      return S;
+    }
+    S.ruht = false;
     const n = Math.max(1, Math.ceil(dt / H_MAX)), h = dt / n;
     for (let i = 0; i < n; i++) {
       const F = kraft(S, beine, o);
       // semi-implicit Euler
-      S.fehler = o.halt ? 0 : clamp(S.fehler + (o.vSoll - S.vx) * h, -60, 60);
+      // summed only at a steady wished speed (speeding up or braking it would wind up)
+      S.fehler = o.halt ? 0 : o.stetig === false ? S.fehler * (1 - 2 * h) : clamp(S.fehler + (o.vSoll - S.vx) * h, -150, 150);
       S.vx += F.fx * h; S.vzh += F.ah * h; S.vzf += F.af * h;
       S.x += S.vx * h; S.zh += S.vzh * h; S.zf += S.vzf * h;
       kraefte = F.out;
