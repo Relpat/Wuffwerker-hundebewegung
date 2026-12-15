@@ -73,3 +73,12 @@ Patrick: „mit den Beinen auf der hinteren Seite nicht in Ordnung“ (Lennys li
 - Fell: eigene Locken-Verteilung `haut-hind`/`haut-front` (lenny.js). Die erste Fassung nutzte die Verteilung der alten Röhren, daher die dicken Beulen.
 - Gilt in der ganzen Simulation (auch Sitz, Platz, Pfote), damit beim Wechsel nichts umspringt.
 - Vorerst nur in der Simulation. Die Standbilder der Website behalten die alten fernen Beine, bis Patrick die neuen abgenommen hat.
+
+## Pfoten statt Hufe (15.12.2026)
+
+Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
+
+- Der Schatten an der Kontur ließ unter jeder Pfote ein 8 px dunkles Band stehen. Das sah aus wie das Horn eines Hufs. An den Pfoten bleibt jetzt nur ein Viertel der Verschiebung (`PFOTE_LICHT`).
+- Zehen: Die Fingerknöchel wölben sich höher (contour.js). Kleine Locken über den Zehen (`ZEHEN_Y`) lesen sich als Zehen.
+- Sohle: Sie ist eine Kurve statt einer Linie. Das Fell folgt ihr mit 4 Punkten, Zehenspitze und Ballen sind runder.
+- Gilt auch für die Standbilder im Generator. Auf der Website erscheint es erst nach dem nächsten Export.

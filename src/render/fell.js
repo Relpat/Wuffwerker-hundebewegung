@@ -20,6 +20,7 @@ import { flaeche } from './formen.js';
 
 const r1 = v => Math.round(v * 10) / 10;
 const STEPS = 12;
+const SOHLE = 4;
 /** Deterministic 0…1 per curl (same curl, same value in every frame). */
 const zufall = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -116,7 +117,9 @@ export function fellKante(cmds, layout, { stil = 'locken', richtung = [-1, .6], 
   let anker = [];
   segs.forEach((s, i) => {
     const n = layout[i] ?? 1;
-    if (!n) { anker.push({ p: s.pts[0], flach: true }); return; }
+    // a sole follows its own curve (rounded at heel and toes, Patrick
+    // 15.12.2026: "wie Hufen"), so it gets a few points instead of a chord
+    if (!n) { for (let k = 0; k < SOHLE; k++) anker.push({ p: at(s, k / SOHLE), flach: true }); return; }
     for (let k = 0; k < n; k++) anker.push({ p: at(s, k / n), flach: false, id: s.index * 31 + k });
   });
   // Lying on the floor: no curls below the floor, the coat lies flat on it.

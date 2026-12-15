@@ -67,7 +67,10 @@ const refs = () => REF ??= (() => {
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const flach = ({ start, ende }) => start.y >= GROUND - 4 && ende.y >= GROUND - 4;
 /** Curl spacing by height on a leg: big at the thigh, small at the paw. */
-const beinGroesse = (b, s) => flach(s) ? 0 : b * (.85 - .35 * clamp01((s.mitte.y - 330) / 120));
+const beinGroesse = (b, s) => flach(s) ? 0 : s.mitte.y > ZEHEN_Y ? b * .3 : b * (.85 - .35 * clamp01((s.mitte.y - 330) / 120));
+/** Toes: small round curls over the knuckles read as toes (Patrick
+ * 15.12.2026: the paws looked like hooves). */
+const ZEHEN_Y = GROUND - 26;
 const HEAD_CMDS = CONTOUR_REGIONS.jaw[1] - CONTOUR_REGIONS.head[0];
 /** Curl spacing on the body outline (without head) by body part. */
 function koerperGroesse(b, s) {
@@ -196,6 +199,7 @@ export function ersatzKopf({ x, y, dreh = 0, s = 1, spiegeln = false, mimik = 'f
 
 /** Direction of the light for the outline shade (px the lit copy moves). */
 const LICHT = [5, -8];
+const PFOTE_LICHT = .25;
 
 /** Lenny look as layers (data). */
 export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN, fellArt = 'locken', bogen = fellArt === 'wolke' ? 34 : 20, atem = 0, schattierung = 'kontur', ruteEigen = schattierung === 'kontur' && fellArt !== 'wolke' } = {}) {
@@ -224,14 +228,18 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
     // crescent along belly, rear and the back of the legs that follows every
     // curl – a shadow of the form, no drawn stripe.
     const [lx, ly] = LICHT;
-    const licht = c => c.map(([op, ...p]) => [op, ...p.map((v, i) => v + (i % 2 ? ly : lx))]);
+    // The paws keep almost all their light: a dark band along the sole read
+    // like the horn of a hoof (Patrick 15.12.2026). PFOTE_LICHT = share of
+    // the shift that stays at the ground.
+    const pfote = y => 1 - (1 - PFOTE_LICHT) * clamp01((y - ZEHEN_Y) / 14);
+    const licht = c => c.map(([op, ...p]) => [op, ...p.map((v, i) => i % 2 ? v + ly * pfote(v) : v + lx * pfote(p[i + 1]))]);
     // The tail on its own behind the body (its root hides under the rump).
     if (rute) {
       layers.push({ name: 'rute', d: fell(rute, bogen, fellArt, 'rute', GROUND), fill: F.fellSchatten });
       layers.push({ name: 'rute-licht', d: fell(licht(rute), bogen, fellArt, 'rute', GROUND + ly), fill: F.fell, clip: 'rute' });
     }
     layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, koerperRef, GROUND), fill: F.fellSchatten });
-    layers.push({ name: 'koerper-licht', d: fell(licht(body), bogen, fellArt, koerperRef, GROUND + ly), fill: F.fell, clip: 'koerper' });
+    layers.push({ name: 'koerper-licht', d: fell(licht(body), bogen, fellArt, koerperRef, GROUND + ly * PFOTE_LICHT), fill: F.fell, clip: 'koerper' });
   } else {
     layers.push({ name: 'koerper', d: fell(body, bogen, fellArt, 'body', GROUND), fill: F.fell });
     // Near legs: a soft shade behind the lower leg (below elbow / stifle),
