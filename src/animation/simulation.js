@@ -33,7 +33,7 @@
  */
 import { JOINTS, FAR_BIND as DEFAULT_FAR_BIND } from '../skeleton/stand.js';
 import { FRONT, HIND } from '../skeleton/limbs.js';
-import { GAITS, ROLL, ROLL_MAX, HIND_HUB, HIND_FRUEH, placeLimbs, gangAbschluss } from './gaits.js';
+import { GAITS as STUDIE, ROLL, ROLL_MAX, HIND_HUB, HIND_FRUEH, placeLimbs, gangAbschluss } from './gaits.js';
 import { TORSO_PARAMS, trunkPose } from './body.js';
 import { tailAt, tailAngles } from './tail.js';
 import { posedTrunk } from './assemble.js';
@@ -43,6 +43,10 @@ import { BODEN_Y, generatePose } from '../poses/generator.js';
 import { verbinde, mischeZweige, BEIN } from './posenfolge.js';
 import { federSchicht } from './federn.js';
 import { glaetter, knochenTreu, hautGlaetter } from './glaetten.js';
+import { GALOPP, GALOPP_FRUEH, galoppRumpf, peitsche, beinPhase } from './galopp.js';
+
+/** Gaits of the simulation: the study table plus the gallop (galopp.js). */
+const GAITS = Object.freeze({ ...STUDIE, gallop: GALOPP });
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -51,7 +55,7 @@ const frac = x => x - Math.floor(x);
 /** Signed phase difference in (-.5, .5]. */
 const wrap = x => x - Math.round(x);
 
-export const GAENGE = Object.freeze(['walk', 'trot', 'run', 'pace']);
+export const GAENGE = Object.freeze(['walk', 'trot', 'run', 'gallop', 'pace']);
 export const BEINE = Object.freeze(['hindNear', 'frontNear', 'hindFar', 'frontFar']);
 const VORN = k => k.startsWith('front');
 const FERN = k => k.endsWith('Far');
@@ -70,7 +74,7 @@ export const NACHSETZEN = 1.6;
 /** Lift share that stays for the last squaring-up steps. */
 const HUB_MIN = .4;
 /** Neck compensation per gait (head.js). */
-const KOPF = Object.freeze({ walk: .7, trot: 1, run: 1.2, pace: .78 });
+const KOPF = Object.freeze({ walk: .7, trot: 1, run: 1.2, gallop: 1.3, pace: .78 });
 
 /** Phase offsets per gait. Pace (Patrick 15.12.2026, "leicht versetzt"):
  * lateral pairs, but the hind paw sets down about 5 % of the cycle before the
@@ -125,7 +129,7 @@ export const AUFBRUCH = Object.freeze({
  * paws stay on the floor, the forelegs stretch forward off the ground; at
  * full stretch the run takes over: the forepaws are in their swing and land
  * ahead, the hind paws roll off and follow. */
-export const SPRUNG_GAENGE = Object.freeze(['run']);
+export const SPRUNG_GAENGE = Object.freeze(['run', 'gallop']);
 export const ABSPRUNG = Object.freeze({
   rumpf: { vorn: -5, hinten: -20, vor: 25, lende: -8 },
   kopf: { hals: 6, kopf: -4 },
@@ -178,6 +182,10 @@ export const TEMPO = Object.freeze({
   walk: tabelle('walk', 1.3, 1.5, 210, .58),
   trot: tabelle('trot', 2.4, 3.6, 220, .36),
   run: tabelle('run', 3.4, 8, 250, .18),
+  // gallop (galopp.js): the sweep is what the legs reach (limbs.js reach:
+  // about ±95 px around the pivot), the duty factor drops to .12, about
+  // 3 strides per second at 8 m/s
+  gallop: tabelle('gallop', 8, 8, 200, .12),
   pace: tabelle('pace', 2, 2, 200, .48),
 });
 /** Gait values at a speed (m/s), clamped to the gait's range. */
@@ -190,13 +198,17 @@ export function gangBei(gang, mps) {
 /** Gait for a speed in automatic mode (with hysteresis around the current one). */
 export function gangFuer(mps, jetzt) {
   if (mps < .25) return 'stand';
-  const hoch = { walk: TEMPO.walk.max, trot: TEMPO.trot.max }, runter = { trot: TEMPO.walk.max - .15, run: TEMPO.trot.max - .2 };
-  if (jetzt === 'run') return mps < runter.run ? (mps < runter.trot ? 'walk' : 'trot') : 'run';
-  if (jetzt === 'trot') return mps > hoch.trot ? 'run' : mps < runter.trot ? 'walk' : 'trot';
-  return mps > hoch.trot ? 'run' : mps > hoch.walk ? 'trot' : 'walk';
+  const hoch = { walk: TEMPO.walk.max, trot: TEMPO.trot.max, run: TEMPO.run.max }, runter = { trot: TEMPO.walk.max - .15, run: TEMPO.trot.max - .2, gallop: TEMPO.run.max - .2 };
+  const frisch = () => mps > hoch.run ? 'gallop' : mps > hoch.trot ? 'run' : mps > hoch.walk ? 'trot' : 'walk';
+  if (jetzt === 'gallop') return mps < runter.gallop ? frisch() : 'gallop';
+  if (jetzt === 'run') return mps > hoch.run ? 'gallop' : mps < runter.run ? (mps < runter.trot ? 'walk' : 'trot') : 'run';
+  if (jetzt === 'trot') return mps > hoch.trot ? frisch() : mps < runter.trot ? 'walk' : 'trot';
+  return frisch();
 }
 /** Highest change of speed per second the gait values follow, m/s². */
 export const TEMPO_BESCHL = 2.5;
+/** Braking out of a fast gallop before the dog changes gait or stops, m/s². */
+export const BREMS_BESCHL = 5;
 
 /** Stance centre of a leg in the body frame (x), per gait or for the stand. */
 function zentrum(bein, gang, FAR_BIND) {
@@ -280,12 +292,37 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     phase = a - frac(OFFSETS[gang][best.anker]);
   }
 
-  function gangBefehl(ziel) {
+  // The gallop is reached from the run and left through it (a dog does not
+  // bound out of a walk): `danach` is the gait that follows once the run
+  // has taken over.
+  let danach = null;
+  const LANGSAM = ['walk', 'trot', 'pace'];
+  // Leaving a fast gallop the dog first brakes in the gallop down to the
+  // run's top speed (BREMS_BESCHL), then changes; `bremsFuer` = that command.
+  let bremsFuer = null;
+  function gangBefehl(ziel, bruecke = true) {
+    if (bruecke) { danach = null; bremsFuer = null; }
     if (ziel === gangBefohlen) return;
+    if (bruecke && ziel !== 'gallop' && (mix().gallop || 0) > .5 && kJetzt() * tempoIst.gallop > TEMPO.run.max + 1e-6) { bremsFuer = ziel; return; }
+    if (bruecke && !steht()) {
+      const m = mix(), anteil = gs => gs.reduce((a, x) => a + (m[x] || 0), 0);
+      const zumGalopp = ziel === 'gallop' && anteil(LANGSAM) > .02;
+      const ausGalopp = LANGSAM.includes(ziel) && (m.gallop || 0) > .02;
+      if (zumGalopp || ausGalopp) { gangBefehl('run', false); danach = ziel; return; }
+    }
     const kNow = kJetzt();
+    // Into or out of the gallop the new gait starts at the speed Lenny has
+    // (within its range) and then follows its own setting gently.
+    const jetztM = mix();
+    if (TEMPO[ziel] && ((jetztM.gallop || 0) > .02 || ziel === 'gallop') && !steht()) {
+      const T = TEMPO[ziel], v = mische(jetztM, x => TEMPO[x] ? tempoIst[x] : 0) * kNow;
+      tempoIst[ziel] = clamp(v, T.min, T.max);
+      Object.assign(G[ziel], gangBei(ziel, tempoIst[ziel]));
+    }
     if (ziel === 'stand') {
       // Slow down in the gait mix of the moment, faster gaits fall back towards walk.
-      von = mix(); nach = { walk: 1 }; w = 0;
+      // (out of the gallop: towards the run, whose bounds shorten to a stop)
+      von = mix(); nach = (von.gallop || 0) > .02 ? { run: 1 } : { walk: 1 }; w = 0;
       wDauer = Math.max(...Object.keys(von).map(g => G[g].period)) * WECHSEL_PERIODEN;
       kVon = kNow; kZiel = 0; kT = 0; kDauer = HALT_ZEIT * Math.max(.3, kNow);
     } else {
@@ -303,6 +340,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
   function gangSchritt(dt) {
     zeit += dt;
+    if (danach && w >= 1) { const z = danach; danach = null; gangBefehl(z, false); }
+    if (bremsFuer && tempoIst.gallop * kJetzt() <= TEMPO.run.max + 1e-6) { const z = bremsFuer; bremsFuer = null; gangBefehl(z); }
     w = Math.min(1, w + dt / wDauer);
     kT = Math.min(1, kT + dt / kDauer);
     const m = mix(), k = kJetzt();
@@ -388,7 +427,8 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // be then (speed and gait mix change on their known schedule)
         const z = vorschau(rest);
         L.ziel = weltX + z.weg + lerp(zentrum(b, 'stand', FAR_BIND), mische(z.m, x => zentrum(b, x, FAR_BIND)), z.k) + z.reach;
-        const s = u * u * (3 - 2 * u);
+        // gallop: the paw is whipped forward (galopp.js peitsche)
+        const s = lerp(u * u * (3 - 2 * u), peitsche(u), m.gallop || 0);
         const start = L.los;
         // a paw that is already moving when its swing starts (out of the
         // leap) keeps its speed at first instead of stopping (Hermite term)
@@ -397,7 +437,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         // Short steps (starting, stopping, squaring up) lift and fold less.
         const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => G[x].stride)), HUB_MIN, 1);
         // hind paws: higher and picked up early (as pawPath in gaits.js)
-        const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = VORN(b) ? u : u + HIND_FRUEH * u * (1 - u);
+        // gallop: every paw is snatched up at once (it leaves far behind the body)
+        const frueh = lerp(VORN(b) ? 0 : HIND_FRUEH, GALOPP_FRUEH, m.gallop || 0);
+        const hub = VORN(b) ? g.lift : g.lift * HIND_HUB, wu = u + frueh * u * (1 - u);
         y = start.dy * (1 - smooth(u)) + (start.vy || 0) * T * h10 - (start.hub ?? 1) * hub * f * Math.sin(Math.PI * wu) ** 2;
         const ra = L.los.gerollt ? 1 : 0;
         path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
@@ -410,7 +452,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
 
     // Trunk, head and tail: the gaits' motion, scaled by the speed share.
     const zyklus = 2 * Math.PI * phase;
-    const tp = p => k * mische(m, x => TORSO_PARAMS[x][p]);
+    const tp = p => k * mische(m, x => TORSO_PARAMS[x]?.[p] ?? 0);
     const bob = tp('bob') * Math.sin(2 * zyklus), pitch = tp('pitch') * Math.sin(zyklus + .45);
     // A floor pose is waiting (sit, down …): while braking the hip already
     // sinks a little (Patrick 15.12.2026: "noch während der Bewegung ein bisschen Sitz").
@@ -426,6 +468,19 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       if (rest.t >= 1 && rest.zeit >= KORR_ZEIT) aufstehRest = null;
     }
     const body = { hipY: bob + pitch + vor + restH, shoulderY: bob - pitch + restS, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 || vor > 0 || restH !== 0 || restS !== 0 };
+    // Gallop: flight physics for hip and shoulder, the loin rounds and
+    // stretches (galopp.js), weighted by its share of the movement.
+    const gw = k * (m.gallop || 0);
+    if (gw > 0) {
+      const T = TEMPO.gallop, staerke = clamp((tempoIst.gallop - T.min) / (T.max - T.min), 0, 1);
+      // each end rises and falls with its own legs (their clocks)
+      const uhr = b => beine[b].zuHause ? phase + OFFSETS.gallop[b] : beine[b].p;
+      const bp = b => beinPhase(uhr(b), b);
+      const r = galoppRumpf({ hinten: [bp('hindNear'), bp('hindFar')], vorn: [bp('frontNear'), bp('frontFar')] },
+        { stance: G.gallop.stance, period: G.gallop.period, staerke });
+      body.hipY += gw * r.hipY; body.shoulderY += gw * r.shoulderY;
+      body.lumbar = gw * r.lumbar; body.thoracolumbar = gw * r.thoracolumbar; body.tuck = gw * r.tuck;
+    }
     const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
     const head = { enabled: k > 0, cervical: -.65 * slope + amt * .032 * Math.sin(zyklus + .8), cranium: -.6 * slope + amt * .017 * Math.sin(zyklus + 1.45) };
     const trunk = trunkPose(body, head, null);
@@ -493,7 +548,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     return {
       mode: 'simulation', time: zeit, joints, trunk, body, head, support, targetError, farBind: FAR_BIND, correctives,
       // Head (Patrick 15.12.2026): trot, run and pace look ahead, stand and walk at the reader.
-      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten, blick: k * ((m.trot || 0) + (m.run || 0) + (m.pace || 0)) },
+      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten, blick: k * ((m.trot || 0) + (m.run || 0) + (m.gallop || 0) + (m.pace || 0)) },
     };
   }
 
@@ -633,11 +688,14 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       weltX = posenWelt + dx;
       for (const b of BEINE) Object.assign(beine[b], { x: posenWelt + zentrum(b, 'stand', FAR_BIND), zuHause: true, schwingt: false, los: null, p: 0, ohneRoll: false });
       gangBefohlen = 'stand';
-      if (nachPose && nachPose !== 'stand') { gangBefehl(nachPose); kVon = Math.max(kVon, kStart); }
+      // Into the gallop the dog first lands in the run and then lengthens
+      // his bounds (the gallop's trunk motion would start at once otherwise).
+      const erst = nachPose === 'gallop' ? 'run' : nachPose;
+      if (nachPose && nachPose !== 'stand') { gangBefehl(erst); kVon = Math.max(kVon, kStart); }
       if (pfoten) {
         // out of the leap: forepaws in the air swing on to land ahead, hind
         // paws on the floor roll off next; the clock follows the near forepaw
-        const g = G[nachPose];
+        const g = G[erst];
         for (const b of BEINE) {
           const L = beine[b], q = pfoten[b];
           if (VORN(b)) Object.assign(L, { x: q.x, p: SPRUNG_SCHWUNG, schwingt: true, los: { x: q.x, dy: q.y - STAND_Y(b, FAR_BIND), p: SPRUNG_SCHWUNG, gerollt: false, vx: q.vx, vy: q.vy, hub: .3 }, zuHause: false });
@@ -645,6 +703,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
         }
         phase = frac(SPRUNG_SCHWUNG - offset.frontNear);
       }
+      if (erst !== nachPose) gangBefehl(nachPose);
       nachPose = null;
       return gangSchritt(aufstehRest ? dt : 0);
     }
@@ -671,8 +730,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   }
   function folgeTempo(dt) {
     for (const g of Object.keys(TEMPO)) {
-      if (tempoIst[g] === tempoSoll[g]) continue;
-      const d = tempoSoll[g] - tempoIst[g], max = TEMPO_BESCHL * dt;
+      const soll = g === 'gallop' && bremsFuer ? Math.min(tempoSoll[g], TEMPO.run.max) : tempoSoll[g];
+      if (tempoIst[g] === soll) continue;
+      const d = soll - tempoIst[g], max = (bremsFuer && g === 'gallop' ? BREMS_BESCHL : TEMPO_BESCHL) * dt;
       tempoIst[g] += clamp(d, -max, max);
       Object.assign(G[g], gangBei(g, tempoIst[g]));
     }

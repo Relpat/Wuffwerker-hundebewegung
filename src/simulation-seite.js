@@ -10,7 +10,7 @@ import './style.css';
 const $ = s => document.querySelector(s);
 const VIEW = [180, 90, 700, 410];
 const BODEN = 471, ABSTAND = 70, MAX_SPUREN = 24;
-const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
+const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', gallop: 'Galopp', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
 const POSE = new Set(['sitz', 'platz', 'pfote']);
 const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -107,8 +107,8 @@ const fahrt = $('#sim-fahrt'), auto = $('#sim-auto');
 function regler() {
   const g = sim.befohlen;
   if (auto.checked) {
-    Object.assign(fahrt, { min: 0, max: TEMPO.run.max, disabled: false });
-    $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · dann Laufen`;
+    Object.assign(fahrt, { min: 0, max: TEMPO.gallop.max, disabled: false });
+    $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · Laufen bis ${zahl(TEMPO.run.max)} · dann Galopp`;
     return;
   }
   const T = TEMPO[g];
@@ -130,7 +130,7 @@ fahrt.addEventListener('input', () => {
 });
 auto.addEventListener('change', () => {
   // automatic: start from the speed of what Lenny is doing now
-  if (auto.checked) { fahrt.max = TEMPO.run.max; fahrt.value = GAENGE.includes(sim.befohlen) && TEMPO[sim.befohlen] ? sim.tempoVon(sim.befohlen) : 0; }
+  if (auto.checked) { fahrt.max = TEMPO.gallop.max; fahrt.value = GAENGE.includes(sim.befohlen) && TEMPO[sim.befohlen] ? sim.tempoVon(sim.befohlen) : 0; }
   sim.automatik(auto.checked);
   if (auto.checked) sim.fahrt(Number(fahrt.value));
   regler();
