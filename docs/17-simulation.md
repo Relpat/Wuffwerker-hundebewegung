@@ -27,7 +27,7 @@ Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf fü
 
 - Nur Gangarten und Stehen. Sitz, Platz und Pfote aus der Bewegung kommen in Stufe S3.
 - Das Tempo der Gangarten ist das der Studie (Gehen 31 cm/s, Trab 69 cm/s). Echte Hunde gehen schneller; das ist noch nicht kalibriert.
-- Galopp fehlt weiterhin.
+- Galopp: siehe Abschnitt „Galopp mit Flugphasen“.
 
 ## Nachträge 15.12.2026
 
@@ -91,7 +91,7 @@ Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
   - `max` = Grenze des Rigs. Bis dahin bleiben Pfoten und Zehen über dem Boden, und die Beine erreichen ihr Ziel.
   - Mit dem Tempo wachsen Schrittlänge (`schwung`) und Flugzeit (sinkender Bodenanteil `boden`) bis `voll`.
 - Grenzen des Rigs: Gehen 0,3–1,3 m/s, Trab 0,7–2,4, Laufen 0,8–3,4, Passgang 0,5–2,0.
-- Echte Hunde dieser Größe (Froude-Abschätzung, Beinlänge 0,45 m): Gehen bis etwa 1,4 m/s, Trab bis 3,5, Galopp bis etwa 8 m/s. Schneller als 3,4 m/s braucht echte Flugphasen (offen).
+- Echte Hunde dieser Größe (Froude-Abschätzung, Beinlänge 0,45 m): Gehen bis etwa 1,4 m/s, Trab bis 3,5, Galopp bis etwa 8 m/s. Schneller als 3,4 m/s übernimmt der Galopp (siehe unten).
 - Das Tempo folgt dem Regler mit höchstens `TEMPO_BESCHL` = 2,5 m/s² (kein Sprung).
 - „Gangart automatisch“ (`sim.fahrt(mps)`) wählt die Gangart mit Hysterese: hoch bei Gehen 1,3 / Trab 2,4, runter 0,15 bzw. 0,2 m/s darunter, unter 0,25 m/s stehen.
 - `zehenUeberBoden` dreht eine Zehe, die unter den Boden geriete, um den Ballen nach oben.
@@ -101,3 +101,24 @@ Patrick: „sieht aus, als ob Lenny Hufen hätte … der Boden so steif“.
 - Patrick: Ohne Hintergrund fehlt jeder Bezug, wie schnell Lenny läuft.
 - Bäume stehen alle 1,2 m in der Welt (`ALLEE_M`). Sie stehen weiter hinten und ziehen deshalb mit 55 % von Lennys Tempo vorbei (`TIEFE`, Parallaxe).
 - Form bewusst einfach: Stamm plus Kreise als Krone, leicht ungleich je Baum (fester Zufall nach Baumnummer).
+
+## Galopp mit Flugphasen (15.12.2026)
+
+Patrick: „das mit dem Galopp machen wir dann auch und den Flugphasen“. Code: `src/animation/galopp.js`, eingebunden in `simulation.js`.
+
+- **Fußfolge:** Rotationsgalopp wie bei Hunden im schnellen Galopp (Hildebrand 1977; Walter & Carrier 2007): hinten links → hinten rechts → vorn rechts → vorn links. Nahe Beine = Lennys rechte.
+- **Zwei Flugphasen je Sprung:** gestreckt (nach dem Abstoß hinten) und gesammelt (nach dem Abstoß vorn, Hinterbeine schwingen unter den Bauch). Anteil aller vier Pfoten in der Luft: etwa 28 % bei 3 m/s, 35 % bei 5,5 m/s, 47 % bei 8 m/s.
+- **Höhe ist Physik:** Vorder- und Hinterteil sind je eine Masse, getragen von ihrem Beinpaar (dynamischer Index ≈ 1, Bertram & Gutmann 2009). Jede stehende Pfote drückt als Halbsinus, die Pfoten eines Endes tragen über den Sprung genau sein Gewicht. In der Luft fällt der Körper mit g (Test: Mittel von Hüfte und Schulter fällt mit g ± 15 %). Die Neigung des reinen Zwei-Massen-Modells (±12°) ist auf die Hälfte gedämpft (`NICKEN`, Schätzung). Im Galopp läuft der Rumpf bis 16 px tiefer als im Stand (`SENKUNG`).
+- **Jedes Ende folgt seinen Beinen:** Die Höhe wird aus den Uhren der eigenen Beine gelesen (`beinPhase`), nicht aus einer gemeinsamen Phase. Beim Übergang finden die Beine ihre Reihenfolge erst nach und nach; sonst sprang der Rumpf um 50 px.
+- **Rücken:** Lende, Brustwirbel und Becken runden sich am stärksten kurz vor dem Landen der Hinterpfoten und strecken sich beim Landen der Vorderpfoten (±9°/4°/4° bei 8 m/s, 60 % bei 3 m/s).
+- **Schwung:** Die Pfote wird nach vorn „gepeitscht“ (`peitsche`): Weltgeschwindigkeit 0 beim Abheben und Aufsetzen, dazwischen gleichmäßig. Mit der weichen S-Kurve der anderen Gangarten blieb die Pfote weit hinter dem Körper zurück (außer Reichweite). Pfoten werden sofort hoch gerissen (`GALOPP_FRUEH`), Hub 55 px.
+- **Tempo:** 3,0 bis 8,0 m/s. Bodenanteil sinkt von 0,23 auf 0,12, Pfotenweg unter dem Körper 185 → 200 px (Reichweite der Beine laut `limbs.js reach`: etwa ±95 px um Schulterblatt bzw. Hüfte). Bei 8 m/s: 2,7 m je Sprung, knapp 3 Sprünge je Sekunde. Echte Hunde setzen über die Wirbelsäule weiter um; deshalb ist die Bodenzeit kürzer als echt (0,04 s statt etwa 0,08 s).
+- **Übergänge:** In den Galopp und heraus geht es über „Laufen“ (kein Galoppsprung aus dem Gehen). Aus mehr als 3,4 m/s bremst Lenny erst im Galopp mit 5 m/s² (`BREMS_BESCHL`), dann wechselt er. Anhalten aus dem Galopp läuft über Laufen. Aus Sitz/Platz in den Galopp: Absprung ins Laufen, dann Galopp. Der neue Gang startet beim Tempo, das Lenny gerade hat.
+- **Automatisch:** Gehen bis 1,3 · Trab bis 2,4 · Laufen bis 3,4 · dann Galopp bis 8 m/s; zurück in Laufen unter 3,2 m/s.
+- **Rute:** im Galopp gehalten (`alert`) statt wedelnd; das Wedeln ließ die Rute ruckeln.
+- **Boden:** Die Bodenstriche liegen unregelmäßig; bei etwa 80 px je Bild wirkten gleichmäßige Striche wie stehend (Stroboskop).
+- Nur in der Simulation. Die Bewegungsstudie (`gaits.js`) läuft auf der Stelle und kann keinen Flug zeigen.
+
+Prüfungen (`tests/simulation.test.js`): Flug ab 3 m/s und zwei Flüge je Sprung ab 5 m/s; Fußfolge; Pfoten kleben, IK-Fehler < 1 px, Gelenke in Grenzen, nichts unter dem Boden bei 3, 5,5 und 8 m/s; Fall mit g; Rücken rund/gestreckt; Laufen → Galopp → Laufen → Stehen ohne Ruck. Bei allen Befehlswechseln mit Galopp gilt: der Wechsel ruckt nicht stärker als der Galopp selbst (× 1,1), IK-Fehler < 4 px. Diese Wechsel rechnet der Test wie die Seite in Schritten von 1/120 s.
+
+Offen / Befund nebenbei: In 1/120-s-Schritten (wie auf der Seite) erreichen zwei ältere Wechsel die Testgrenzen nicht ganz: Sitz → Laufen (fernes Knie 25,8 px/Bild², Grenze 18; IK 6,5 px bei 1/60 s) und Gehen → Sitz (Haut 13,3, Grenze 12). Gleich auf main, nicht vom Galopp.

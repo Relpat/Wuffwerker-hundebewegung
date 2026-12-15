@@ -6,6 +6,24 @@ import { pruefeGelenke } from '../src/skeleton/gelenke.js';
 import { BODEN_Y } from '../src/poses/generator.js';
 
 const DT = 1 / 60;
+/** One frame at 60 frames/s as the page computes it: two fixed steps of 1/120 s. */
+const bild = S => { S.schritt(1 / 120); return S.schritt(1 / 120); };
+/** Largest frame-to-frame acceleration (px/frame²) of the points `punkte(pose)`
+ * returns ({ key: [x, y] } in the world) in a steady gallop at its default
+ * speed. The gallop itself moves harder than the other gaits (flight, fast
+ * legs); a hand-over into or out of it may reach that, but not more. */
+function galoppEigen(punkte) {
+  const S = simulation(); S.befehl('gallop');
+  for (let i = 0; i < 300; i++) bild(S);
+  let P1 = null, P2 = null, a = 0;
+  for (let i = 0; i < 240; i++) {
+    const P = punkte(bild(S));
+    if (P2) for (const k in P) if (P1[k] && P2[k]) a = Math.max(a, Math.hypot(P[k][0] - 2 * P1[k][0] + P2[k][0], P[k][1] - 2 * P1[k][1] + P2[k][1]));
+    P2 = P1; P1 = P;
+  }
+  return a;
+}
+const mitGalopp = (a, b) => a === 'gallop' || b === 'gallop';
 /** Runs a plan [[seconds, command], …] and calls `jeBild(pose, t)` per frame. */
 function lauf(plan, dauer, jeBild, start = 'stand') {
   const sim = simulation({ start });
@@ -256,50 +274,63 @@ test('leap → run: the forepaws keep their speed into the swing (no sudden stop
 
 test('every command after every other: trunk, neck, head and tail never jerk', () => {
   // Patrick 15.12.2026: "jede Bewegung muss von irgendwo aus starten und losgehen"
-  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
+  const C = ['stand', 'walk', 'trot', 'run', 'gallop', 'pace', 'sitz', 'platz', 'pfote'];
   const bein = /Paw|Toe|Stifle|Hock|Elbow|Carpus|Shoulder|stifle|hock|elbow|carpus|shoulder|scapulaGleit/;
-  let schlimmst = { a: 0 };
+  const eigen = galoppEigen(p => Object.fromEntries(Object.entries(p.joints).filter(([n, j]) => j && Number.isFinite(j.x) && !bein.test(n)).map(([n, j]) => [n, [j.x + p.welt.x, j.y]])));
+  let schlimmst = { a: 0 }, schlimmstG = { a: 0 };
   for (const a of C) for (const b of C) {
     if (a === b) continue;
-    const S = simulation(), dt = 1 / 60;
-    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    const S = simulation();
+    // gallop pairs as the page steps (1/120 s), the others as before (1/60 s)
+    const tick = mitGalopp(a, b) ? () => bild(S) : () => S.schritt(1 / 60);
+    S.befehl(a); for (let i = 0; i < 200; i++) tick();
     S.befehl(b);
     let P1 = null, P2 = null;
     for (let i = 0; i < 240; i++) {
-      const p = S.schritt(dt), P = {};
+      const p = tick(), P = {};
       for (const [n, j] of Object.entries(p.joints)) if (j && Number.isFinite(j.x) && !bein.test(n)) P[n] = { x: j.x + p.welt.x, y: j.y };
       if (P2) for (const n in P) {
         const acc = Math.hypot(P[n].x - 2 * P1[n].x + P2[n].x, P[n].y - 2 * P1[n].y + P2[n].y);
-        if (acc > schlimmst.a) schlimmst = { a: acc, n, wechsel: `${a} → ${b}`, t: i / 60 };
+        const w = mitGalopp(a, b) ? schlimmstG : schlimmst;
+        if (acc > w.a) Object.assign(w, { a: acc, n, wechsel: `${a} → ${b}`, t: i / 60 });
       }
       P2 = P1; P1 = P;
     }
   }
   assert.ok(schlimmst.a < 8, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
+  assert.ok(schlimmstG.a < Math.max(8, 1.1 * eigen), `${schlimmstG.n} ruckt ${schlimmstG.a.toFixed(1)} px/Bild² bei ${schlimmstG.wechsel} (${schlimmstG.t?.toFixed(2)} s), Galopp selbst ${eigen.toFixed(1)}`);
 });
 
 test('every command after every other: no leg joint flips (IK out of reach)', () => {
   // run → walk flipped the far carpus by 20 px (target beyond reach); the
   // hind toe-off after the leap is still the hardest move (≈ 16 px/frame²)
-  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
-  let schlimmst = { a: 0 };
+  const C = ['stand', 'walk', 'trot', 'run', 'gallop', 'pace', 'sitz', 'platz', 'pfote'];
+  const eigen = galoppEigen(p => Object.fromEntries(Object.entries(p.joints).filter(([n, j]) => j && Number.isFinite(j.x) && !/Paw|Toe|scapulaGleit/.test(n)).map(([n, j]) => [n, [j.x + p.welt.x, j.y]])));
+  let schlimmst = { a: 0 }, schlimmstG = { a: 0 };
   for (const a of C) for (const b of C) {
     if (a === b) continue;
-    const S = simulation(), dt = 1 / 60;
-    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    const S = simulation();
+    // gallop pairs as the page steps (1/120 s), the others as before (1/60 s)
+    const tick = mitGalopp(a, b) ? () => bild(S) : () => S.schritt(1 / 60);
+    S.befehl(a); for (let i = 0; i < 200; i++) tick();
     S.befehl(b);
     let P1 = null, P2 = null;
     for (let i = 0; i < 240; i++) {
-      const p = S.schritt(dt), P = {};
+      const p = tick(), P = {};
+      // a leg that cannot reach its target flips: the IK error shows it
+      // (checked for the gallop; sit → run reaches 6.5 px at 1/60 s, older)
+      if (mitGalopp(a, b)) assert.ok(p.targetError < 4, `IK-Fehler ${p.targetError.toFixed(1)} bei ${a} → ${b} (${(i / 60).toFixed(2)} s)`);
       for (const [n, j] of Object.entries(p.joints)) if (j && Number.isFinite(j.x) && !/Paw|Toe|scapulaGleit/.test(n)) P[n] = { x: j.x + p.welt.x, y: j.y };
       if (P2) for (const n in P) {
         const acc = Math.hypot(P[n].x - 2 * P1[n].x + P2[n].x, P[n].y - 2 * P1[n].y + P2[n].y);
-        if (acc > schlimmst.a) schlimmst = { a: acc, n, wechsel: `${a} → ${b}` };
+        const w = mitGalopp(a, b) ? schlimmstG : schlimmst;
+        if (acc > w.a) Object.assign(w, { a: acc, n, wechsel: `${a} → ${b}` });
       }
       P2 = P1; P1 = P;
     }
   }
   assert.ok(schlimmst.a < 18, `${schlimmst.n} ruckt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel}`);
+  assert.ok(schlimmstG.a < Math.max(18, 1.1 * eigen), `${schlimmstG.n} ruckt ${schlimmstG.a.toFixed(1)} px/Bild² bei ${schlimmstG.wechsel}, Galopp selbst ${eigen.toFixed(1)}`);
 });
 
 test('every command after every other: the skin never jumps in or out (no rubber)', async () => {
@@ -310,27 +341,33 @@ test('every command after every other: the skin never jumps in or out (no rubber
   // trunk outline and the upper ends of the legs (paws move fast on their own)
   const rumpf = new Set(['back', 'neck', 'throat', 'belly', 'tailUnder'].flatMap(r => Array.from({ length: R[r][1] - R[r][0] + 1 }, (_, i) => R[r][0] + i)));
   for (const k of [R.front[0], R.front[1], R.hind[0], R.hind[1]]) rumpf.add(k);
-  const C = ['stand', 'walk', 'trot', 'run', 'pace', 'sitz', 'platz', 'pfote'];
+  const C = ['stand', 'walk', 'trot', 'run', 'gallop', 'pace', 'sitz', 'platz', 'pfote'];
   const ende = c => [c[c.length - 2], c[c.length - 1]];
-  let schlimmst = { a: 0 };
+  const haut = p => contourAt(p).map(c => c[0] === 'Z' ? null : ende(c)).map(q => q && [q[0] + p.welt.x, q[1]]);
+  const eigen = galoppEigen(p => Object.fromEntries(haut(p).map((q, k) => [k, q]).filter(([k, q]) => q && rumpf.has(+k))));
+  let schlimmst = { a: 0 }, schlimmstG = { a: 0 };
   for (const a of C) for (const b of C) {
     if (a === b) continue;
-    const S = simulation(), dt = 1 / 60;
-    S.befehl(a); for (let i = 0; i < 200; i++) S.schritt(dt);
+    const S = simulation();
+    // gallop pairs as the page steps (1/120 s), the others as before (1/60 s)
+    const tick = mitGalopp(a, b) ? () => bild(S) : () => S.schritt(1 / 60);
+    S.befehl(a); for (let i = 0; i < 200; i++) tick();
     S.befehl(b);
     let P1 = null, P2 = null;
     for (let i = 0; i < 240; i++) {
-      const p = S.schritt(dt);
-      const P = contourAt(p).map(c => c[0] === 'Z' ? null : ende(c)).map(q => q && [q[0] + p.welt.x, q[1]]);
+      const p = tick();
+      const P = haut(p);
       if (P2) P.forEach((q, k) => {
         if (!q || !rumpf.has(k)) return;
         const acc = Math.hypot(q[0] - 2 * P1[k][0] + P2[k][0], q[1] - 2 * P1[k][1] + P2[k][1]);
-        if (acc > schlimmst.a) schlimmst = { a: acc, k, wechsel: `${a} → ${b}`, t: i / 60 };
+        const w = mitGalopp(a, b) ? schlimmstG : schlimmst;
+        if (acc > w.a) Object.assign(w, { a: acc, k, wechsel: `${a} → ${b}`, t: i / 60 });
       });
       P2 = P1; P1 = P;
     }
   }
   assert.ok(schlimmst.a < 12, `Haut-Punkt ${schlimmst.k} springt ${schlimmst.a.toFixed(1)} px/Bild² bei ${schlimmst.wechsel} (${schlimmst.t?.toFixed(2)} s)`);
+  assert.ok(schlimmstG.a < Math.max(12, 1.1 * eigen), `Haut-Punkt ${schlimmstG.k} springt ${schlimmstG.a.toFixed(1)} px/Bild² bei ${schlimmstG.wechsel} (${schlimmstG.t?.toFixed(2)} s), Galopp selbst ${eigen.toFixed(1)}`);
 });
 
 test('uneven steps (as on a phone): Lenny stays on the ground', () => {
@@ -355,7 +392,7 @@ test('uneven steps (as on a phone): Lenny stays on the ground', () => {
 test('speed control: each gait from its slowest to its fastest speed keeps paws and toes above the floor', async () => {
   // Patrick 15.12.2026: "ein Tempo einstellen können, auch beim Lauf"
   const { TEMPO, PX_PRO_M } = await import('../src/animation/simulation.js');
-  for (const g of ['walk', 'trot', 'run', 'pace']) for (const f of [0, .5, 1]) {
+  for (const g of ['walk', 'trot', 'run', 'gallop', 'pace']) for (const f of [0, .5, 1]) {
     const T = TEMPO[g], v = T.min + (T.max - T.min) * f;
     const S = simulation(); S.befehl(g); S.tempo(g, v);
     let x0 = null, t0 = 0;
@@ -387,11 +424,104 @@ test('speed control: a new speed comes gently; automatic mode walks, trots, then
   // automatic: speeding up from a stand, the gait follows the speed
   const A = simulation(); A.automatik(true);
   const gesehen = [];
-  for (let v = .4; v <= TEMPO.run.max; v += .1) {
+  for (let v = .4; v <= TEMPO.gallop.max; v += .1) {
     A.fahrt(v);
     for (let i = 0; i < 60; i++) A.schritt(1 / 120);
     if (gesehen.at(-1) !== A.befohlen) gesehen.push(A.befohlen);
   }
-  assert.deepEqual(gesehen, ['walk', 'trot', 'run']);
+  assert.deepEqual(gesehen, ['walk', 'trot', 'run', 'gallop']);
   A.fahrt(0); assert.equal(A.befohlen, 'stand');
+});
+
+// ---- Gallop with flight phases (Patrick 15.12.2026) -----------------------
+const PFOTE = { frontNear: 'frontPaw', hindNear: 'hindPaw', frontFar: 'farFrontPaw', hindFar: 'farHindPaw' };
+/** Gallop at a speed (m/s): frames after it has settled, 1/120 s steps. */
+async function galopp(v, sekunden = 3) {
+  const S = simulation(); S.tempo('gallop', v); S.befehl('gallop');
+  const frames = [];
+  for (let i = 0; i < 120 * (5 + sekunden); i++) { const p = S.schritt(1 / 120); if (i >= 120 * 5) frames.push(p); }
+  return frames;
+}
+
+test('gallop: flight phases from about 4 m/s, two per stride at full speed', async () => {
+  for (const [v, flugMin, je] of [[3.02, .1, 0], [5, .2, 2], [8, .4, 2]]) {
+    const F = await galopp(v);
+    const luft = F.map(p => BEINE.every(b => !p.welt.pfoten[b].steht));
+    const anteil = luft.filter(Boolean).length / F.length;
+    assert.ok(anteil >= flugMin, `${v} m/s: Flug nur ${(anteil * 100).toFixed(0)} %`);
+    // flights per stride = rising edges / strides
+    const flanken = luft.filter((l, i) => l && i > 0 && !luft[i - 1]).length;
+    const landungen = F.filter((p, i) => i > 0 && p.welt.pfoten.hindNear.steht && !F[i - 1].welt.pfoten.hindNear.steht).length;
+    if (je) assert.ok(Math.abs(flanken / landungen - je) < .35, `${v} m/s: ${flanken} Flüge auf ${landungen} Sprünge`);
+  }
+});
+
+test('gallop: rotary footfall, hind left → hind right → fore right → fore left', async () => {
+  const F = await galopp(6, 2);
+  const folge = [];
+  F.forEach((p, i) => { if (i) for (const b of BEINE) if (p.welt.pfoten[b].steht && !F[i - 1].welt.pfoten[b].steht) folge.push(b); });
+  const ab = folge.indexOf('hindFar');
+  assert.deepEqual(folge.slice(ab, ab + 8), ['hindFar', 'hindNear', 'frontNear', 'frontFar', 'hindFar', 'hindNear', 'frontNear', 'frontFar']);
+});
+
+test('gallop: paws stick, legs reach, joints in range, nothing below the floor', async () => {
+  for (const v of [3.02, 5.5, 8]) {
+    const F = await galopp(v, 2);
+    let last = {};
+    for (const p of F) {
+      assert.ok(p.targetError < 1, `${v} m/s: IK-Fehler ${p.targetError.toFixed(1)}`);
+      assert.deepEqual(pruefeGelenke(p.joints), [], `${v} m/s: Gelenke`);
+      for (const [n, j] of Object.entries(p.joints)) if (n !== 'scapulaGleit' && j && Number.isFinite(j.y)) assert.ok(j.y < BODEN_Y + 6, `${v} m/s: ${n} unter dem Boden`);
+      for (const b of BEINE) {
+        const f = p.welt.pfoten[b], j = p.joints[PFOTE[b]];
+        // the drawn paw is where the simulation keeps it (no smoothing layer drags it)
+        if (f.steht) assert.ok(Math.hypot(f.x - p.welt.x - j.x, f.y - j.y) < 1, `${v} m/s: ${b} steht nicht auf seinem Abdruck`);
+        if (f.steht && last[b]?.steht && Math.abs(f.y - last[b].y) < 1e-9) assert.ok(Math.abs(f.x - last[b].x) < 1e-6, `${v} m/s: ${b} rutscht`);
+        last[b] = f;
+      }
+    }
+  }
+});
+
+test('gallop: in the air the trunk falls with g (flight is physics)', async () => {
+  const { G_PX } = await import('../src/animation/galopp.js');
+  const F = await galopp(8, 2), h = 1 / 120, werte = [];
+  for (let i = 2; i < F.length; i++) {
+    if (![i, i - 1, i - 2].every(k => BEINE.every(b => !F[k].welt.pfoten[b].steht))) continue;
+    const m = k => (F[k].joints.hip.y + F[k].joints.scapula.y) / 2;
+    werte.push((m(i) - 2 * m(i - 1) + m(i - 2)) / h / h);
+  }
+  assert.ok(werte.length > 20);
+  const mittel = werte.reduce((a, b) => a + b, 0) / werte.length;
+  assert.ok(Math.abs(mittel - G_PX) < .15 * G_PX, `Fallbeschleunigung ${mittel.toFixed(0)} statt ${G_PX.toFixed(0)} px/s²`);
+});
+
+test('gallop: the back rounds before the hind paws land and stretches when the forepaws land', async () => {
+  const F = await galopp(8, 2);
+  const lende = p => p.trunk.angles.lumbar || 0;
+  const bei = b => F.filter((p, i) => i && p.welt.pfoten[b].steht && !F[i - 1].welt.pfoten[b].steht).map(lende);
+  const hinten = bei('hindNear'), vorn = bei('frontNear');
+  const m = a => a.reduce((x, y) => x + y, 0) / a.length;
+  assert.ok(m(hinten) > .05 && m(vorn) < -.05, `Lende hinten ${m(hinten).toFixed(2)}, vorn ${m(vorn).toFixed(2)} rad`);
+});
+
+test('gallop: run → gallop → run → stand, every hand-over smooth and the paws stick', () => {
+  const S = simulation(); S.tempo('gallop', 7);
+  const plan = [[0, 'run'], [2, 'gallop'], [6, 'run'], [8, 'stand']];
+  let P1 = null, P2 = null, last = {}, schlimmst = 0;
+  for (let i = 0; i < 12 * 60; i++) {
+    for (const [ts, c] of plan) if (i === ts * 60) S.befehl(c);
+    const p = bild(S), P = {};
+    assert.ok(p.targetError < 4, `IK-Fehler ${p.targetError.toFixed(1)} bei ${(i / 60).toFixed(2)} s`);
+    for (const b of BEINE) {
+      const f = p.welt.pfoten[b];
+      if (f.steht && last[b]?.steht && Math.abs(f.y - last[b].y) < 1e-9) assert.ok(Math.abs(f.x - last[b].x) < 1e-6, `${b} rutscht bei ${(i / 60).toFixed(2)} s`);
+      last[b] = f;
+    }
+    for (const n of ['withers', 'hip', 'scapula', 'nose']) P[n] = { x: p.joints[n].x + p.welt.x, y: p.joints[n].y };
+    if (P2) for (const n in P) schlimmst = Math.max(schlimmst, Math.hypot(P[n].x - 2 * P1[n].x + P2[n].x, P[n].y - 2 * P1[n].y + P2[n].y));
+    P2 = P1; P1 = P;
+  }
+  assert.ok(S.steht, 'steht nicht');
+  assert.ok(schlimmst < 10, `Rumpf ruckt ${schlimmst.toFixed(1)} px/Bild²`);
 });

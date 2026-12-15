@@ -10,7 +10,7 @@ import './style.css';
 const $ = s => document.querySelector(s);
 const VIEW = [180, 90, 700, 410];
 const BODEN = 471, ABSTAND = 70, MAX_SPUREN = 24;
-const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
+const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', gallop: 'Galopp', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
 const POSE = new Set(['sitz', 'platz', 'pfote']);
 const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -40,9 +40,11 @@ function boden(weltX) {
   let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/><rect x="${vx}" y="${BODEN - 1}" width="${vw}" height="${vy + vh - BODEN + 1}" fill="#EFE5D5"/>`;
   s += allee(weltX);
   // ground marks fixed in the world: they show how far Lenny travels
-  const start = Math.floor((vx + weltX) / ABSTAND) * ABSTAND;
-  for (let x = start; x < vx + vw + weltX + ABSTAND; x += ABSTAND) {
-    const px = (x - weltX).toFixed(1);
+  // uneven spacing: at gallop speed (≈ 80 px per frame) even marks would
+  // seem to stand still or run backwards (stroboscope)
+  const versatz = k => ((Math.imul(k, 2654435761) >>> 0) % 997) / 997 * 40;
+  for (let k = Math.floor((vx + weltX) / ABSTAND) - 1; k * ABSTAND < vx + vw + weltX + ABSTAND; k++) {
+    const px = (k * ABSTAND + versatz(k) - weltX).toFixed(1);
     s += `<rect x="${px}" y="${BODEN + 14}" width="22" height="3" rx="1.5" fill="#D6C5AA"/>`;
   }
   return s;
@@ -135,8 +137,8 @@ const fahrt = $('#sim-fahrt'), auto = $('#sim-auto');
 function regler() {
   const g = sim.befohlen;
   if (auto.checked) {
-    Object.assign(fahrt, { min: 0, max: TEMPO.run.max, disabled: false });
-    $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · dann Laufen`;
+    Object.assign(fahrt, { min: 0, max: TEMPO.gallop.max, disabled: false });
+    $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · Laufen bis ${zahl(TEMPO.run.max)} · dann Galopp`;
     return;
   }
   const T = TEMPO[g];
@@ -158,7 +160,7 @@ fahrt.addEventListener('input', () => {
 });
 auto.addEventListener('change', () => {
   // automatic: start from the speed of what Lenny is doing now
-  if (auto.checked) { fahrt.max = TEMPO.run.max; fahrt.value = GAENGE.includes(sim.befohlen) && TEMPO[sim.befohlen] ? sim.tempoVon(sim.befohlen) : 0; }
+  if (auto.checked) { fahrt.max = TEMPO.gallop.max; fahrt.value = GAENGE.includes(sim.befohlen) && TEMPO[sim.befohlen] ? sim.tempoVon(sim.befohlen) : 0; }
   sim.automatik(auto.checked);
   if (auto.checked) sim.fahrt(Number(fahrt.value));
   regler();
