@@ -16,7 +16,7 @@
  */
 import { contourAt } from '../geometry/animated-contour.js';
 import { sampleContour, CONTOUR_REGIONS } from '../geometry/contour.js';
-import { farContours, nearContours, nearForearm } from '../geometry/far-limbs.js';
+import { farContours, nearContours, nearForearm, gehaeutet } from '../geometry/far-limbs.js';
 import { projector, projectCommands, DEFAULT_VIEW } from './camera.js';
 import { wolke, flaeche } from './formen.js';
 import { ARTBOARD } from '../geometry/contour.js';
@@ -60,7 +60,9 @@ let REF;
 const refs = () => REF ??= (() => {
   const p = generatePose({}, 0);
   const body = bodyWithoutHead(contourAt(p)), { rumpf, rute } = splitTail(body, p.joints);
-  return { body, rumpf, rute, ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])) };
+  return { body, rumpf, rute, ...Object.fromEntries(Object.entries(farContours(p)).map(([k, v]) => ['bein-' + k, v])),
+    // far legs with the near legs' skin (simulation): their own curl layout
+    'haut-hind': gehaeutet(p, 'hind'), 'haut-front': gehaeutet(p, 'front') };
 })();
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const flach = ({ start, ende }) => start.y >= GROUND - 4 && ende.y >= GROUND - 4;
@@ -213,7 +215,7 @@ export function lennyLayers(pose, { camera = DEFAULT_VIEW, farben = LENNY_FARBEN
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   layers.push({ name: 'schatten', ellipse: { cx: r1((minX + maxX) / 2), cy: r1(g.y), rx: r1((maxX - minX) / 2 + 10), ry: 14 }, fill: F.navy, opacity: .12 });
   // Far legs: same shape as the near ones, darker coat (depth by colour, not size).
-  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, 'bein-' + k, project(0, GROUND, depth).y), fill: F.fellFern });
+  for (const k of ['hind', 'front']) layers.push({ name: 'fern-' + k, d: fellArt === 'wolke' ? fellWolke(projectCommands(far[k], project, depth), bogen * .7) : fell(projectCommands(far[k], project, depth), bogen, fellArt, (far[k].length === refs()['bein-' + k].length ? 'bein-' : 'haut-') + k, project(0, GROUND, depth).y), fill: F.fellFern });
   const J = pose.joints, z0 = p => project(p.x, p.y, 0).y;
   if (schattierung === 'kontur') {
     // Shade along the whole outline (Patrick 14.12.2026): the body in the

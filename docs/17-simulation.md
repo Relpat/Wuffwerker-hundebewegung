@@ -69,5 +69,7 @@ Patrick: „die Haut zieht sich … nach innen oder außen … wie Gummi“.
 Patrick: „mit den Beinen auf der hinteren Seite nicht in Ordnung“ (Lennys linke Seite).
 
 - Ursache: Die fernen Beine waren einfache Röhren um die Knochen. Bei gebeugtem Knie überschnitt sich der Umriss, im Schwung endete die Pfote als Haken, ein Oberschenkel fehlte.
-- Neu (`far-limbs.js`, `gehaeutet`): Das ferne Hinterbein nutzt die Haut des nahen Beins. Der Körperumriss wird mit den fernen Gelenken gehäutet, der Bein-Teil ausgeschnitten und 6 px schlanker gemacht, damit er im Stand nicht als Rand hinter dem nahen Bein hervorschaut.
+- Neu (`far-limbs.js`, `gehaeutet`): Beide fernen Beine nutzen die Haut der nahen Beine. Der Körperumriss wird mit den fernen Gelenken gehäutet und der Bein-Teil ausgeschnitten. Die Breite ist gleich wie beim nahen Bein.
+- Fell: eigene Locken-Verteilung `haut-hind`/`haut-front` (lenny.js). Die erste Fassung nutzte die Verteilung der alten Röhren, daher die dicken Beulen.
+- Gilt in der ganzen Simulation (auch Sitz, Platz, Pfote), damit beim Wechsel nichts umspringt.
 - Vorerst nur in der Simulation. Die Standbilder der Website behalten die alten fernen Beine, bis Patrick die neuen abgenommen hat.
