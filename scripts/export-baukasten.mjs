@@ -12,7 +12,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { PRESETS, pose, ruteWedel } from '../src/poses/presets.js';
+import { PRESETS, pose as rigPose, ruteWedel } from '../src/poses/presets.js';
+import { verschiebe } from '../src/poses/generator.js';
+
+/** Still image of a pose: the paws stick to the floor in a transition, so
+ * the whole dog moves (`verschub`); a still stays where the Baukasten
+ * scenes place it (as before 15.12.2026). */
+function pose(name, a = 1, overrides) {
+  const p = rigPose(name, a, overrides);
+  verschiebe(p.joints, -(p.verschub || 0), p.correctives);
+  return p;
+}
 import { lennyLayers, atemFuer, LENNY_FARBEN, DUNKEL_FARBEN } from '../src/render/lenny.js';
 import { JOINTS } from '../src/skeleton/stand.js';
 import { ARTBOARD } from '../src/geometry/contour.js';
