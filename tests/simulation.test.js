@@ -351,3 +351,47 @@ test('uneven steps (as on a phone): Lenny stays on the ground', () => {
     t += fr;
   }
 });
+
+test('speed control: each gait from its slowest to its fastest speed keeps paws and toes above the floor', async () => {
+  // Patrick 15.12.2026: "ein Tempo einstellen können, auch beim Lauf"
+  const { TEMPO, PX_PRO_M } = await import('../src/animation/simulation.js');
+  for (const g of ['walk', 'trot', 'run', 'pace']) for (const f of [0, .5, 1]) {
+    const T = TEMPO[g], v = T.min + (T.max - T.min) * f;
+    const S = simulation(); S.befehl(g); S.tempo(g, v);
+    let x0 = null, t0 = 0;
+    for (let i = 0; i < 120 * 6; i++) {
+      const p = S.schritt(1 / 120);
+      if (i < 120 * 4) continue;
+      if (x0 === null) { x0 = p.welt.x; t0 = i; }
+      assert.ok((p.targetError || 0) < 1, `${g} ${v.toFixed(2)} m/s: Bein erreicht Ziel nicht (${p.targetError})`);
+      for (const [n, j] of Object.entries(p.joints)) if (n !== 'scapulaGleit' && j && Number.isFinite(j.y)) assert.ok(j.y < BODEN_Y + 6, `${g} ${v.toFixed(2)} m/s: ${n} unter dem Boden (${j.y.toFixed(1)})`);
+      if (i === 120 * 6 - 1) {
+        const ist = (p.welt.x - x0) / ((i - t0) / 120) / PX_PRO_M;
+        assert.ok(Math.abs(ist - v) < .02, `${g}: ${ist.toFixed(2)} statt ${v.toFixed(2)} m/s`);
+      }
+    }
+  }
+});
+
+test('speed control: a new speed comes gently; automatic mode walks, trots, then runs', async () => {
+  const { TEMPO, TEMPO_BESCHL, PX_PRO_M } = await import('../src/animation/simulation.js');
+  const S = simulation(); S.befehl('trot');
+  for (let i = 0; i < 240; i++) S.schritt(1 / 120);
+  S.tempo('trot', TEMPO.trot.max);
+  let vor = null, xa = null;
+  for (let i = 0; i < 360; i++) {
+    const p = S.schritt(1 / 120);
+    if (xa !== null) { const v = (p.welt.x - xa) * 120 / PX_PRO_M; if (vor !== null) assert.ok(Math.abs(v - vor) <= TEMPO_BESCHL / 120 + 1e-6, `Tempo springt um ${(v - vor).toFixed(3)} m/s`); vor = v; }
+    xa = p.welt.x;
+  }
+  // automatic: speeding up from a stand, the gait follows the speed
+  const A = simulation(); A.automatik(true);
+  const gesehen = [];
+  for (let v = .4; v <= TEMPO.run.max; v += .1) {
+    A.fahrt(v);
+    for (let i = 0; i < 60; i++) A.schritt(1 / 120);
+    if (gesehen.at(-1) !== A.befohlen) gesehen.push(A.befohlen);
+  }
+  assert.deepEqual(gesehen, ['walk', 'trot', 'run']);
+  A.fahrt(0); assert.equal(A.befohlen, 'stand');
+});

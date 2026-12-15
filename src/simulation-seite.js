@@ -1,6 +1,6 @@
 /** Simulation (S1–S2): buttons send commands, the dog moves on smoothly.
  * Pure DOM + SVG like the pose page; the world scrolls under Lenny. */
-import { simulation, BEINE } from './animation/simulation.js';
+import { simulation, BEINE, GAENGE, TEMPO } from './animation/simulation.js';
 import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
 import { poseSvg } from '../scripts/svg.mjs';
@@ -64,6 +64,7 @@ function zeichne() {
   }
   $('#sim-stage').innerHTML = svg;
   $('#sim-status').textContent = status(w);
+  $('#sim-fahrt-wert').textContent = mps(sim.tempoIst());
   for (const b of document.querySelectorAll('[data-befehl]')) b.setAttribute('aria-pressed', String(b.dataset.befehl === w.befohlen));
 }
 
@@ -98,8 +99,48 @@ function takt(jetzt) {
   requestAnimationFrame(takt);
 }
 
+// ---- Tempo (Patrick 15.12.2026): slider per gait, or one speed that picks the gait
+const zahl = (v, n = 1) => v.toFixed(n).replace('.', ',');
+const mps = v => `${zahl(v)} m/s · ${zahl(v * 3.6)} km/h`;
+const fahrt = $('#sim-fahrt'), auto = $('#sim-auto');
+/** Slider range and value for the current mode and gait. */
+function regler() {
+  const g = sim.befohlen;
+  if (auto.checked) {
+    Object.assign(fahrt, { min: 0, max: TEMPO.run.max, disabled: false });
+    $('#sim-fahrt-bereich').textContent = `Gehen bis ${zahl(TEMPO.walk.max)} · Trab bis ${zahl(TEMPO.trot.max)} · dann Laufen`;
+    return;
+  }
+  const T = TEMPO[g];
+  if (!T) {
+    fahrt.disabled = true;
+    $('#sim-fahrt-bereich').textContent = 'erst eine Gangart wählen';
+    return;
+  }
+  Object.assign(fahrt, { min: T.min, max: T.max, disabled: false });
+  fahrt.value = sim.tempoVon(g);
+  $('#sim-fahrt-bereich').textContent = `${NAME[g]}: ${zahl(T.min)} bis ${zahl(T.max)} m/s`;
+}
+fahrt.addEventListener('input', () => {
+  const v = Number(fahrt.value);
+  if (auto.checked) sim.fahrt(v);
+  else if (TEMPO[sim.befohlen]) sim.tempo(sim.befohlen, v);
+  if (pausiert) { pausiert = false; $('#sim-pause').textContent = 'Pause'; }
+  regler();
+});
+auto.addEventListener('change', () => {
+  // automatic: start from the speed of what Lenny is doing now
+  if (auto.checked) { fahrt.max = TEMPO.run.max; fahrt.value = GAENGE.includes(sim.befohlen) && TEMPO[sim.befohlen] ? sim.tempoVon(sim.befohlen) : 0; }
+  sim.automatik(auto.checked);
+  if (auto.checked) sim.fahrt(Number(fahrt.value));
+  regler();
+});
+
 for (const b of document.querySelectorAll('[data-befehl]')) b.addEventListener('click', () => {
+  // a button is a direct command: the automatic gait choice steps back
+  if (auto.checked) { auto.checked = false; sim.automatik(false); }
   sim.befehl(b.dataset.befehl);
+  regler();
   if (pausiert) { pausiert = false; $('#sim-pause').textContent = 'Pause'; }
 });
 $('#sim-pause').addEventListener('click', () => {
@@ -109,5 +150,6 @@ $('#sim-pause').addEventListener('click', () => {
 for (const id of ['#sim-spuren', '#sim-skelett']) $(id).addEventListener('change', zeichne);
 // Reduced motion: start in slow motion; every movement is still started by a click.
 if (reduziert) $('#sim-tempo').value = '0.5';
+regler();
 zeichne();
 requestAnimationFrame(takt);
