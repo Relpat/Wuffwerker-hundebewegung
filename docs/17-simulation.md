@@ -1,0 +1,30 @@
+# 17 – Simulation: Bewegungen verbinden (S1–S2)
+
+Stand 15.12.2026. Code: `src/animation/simulation.js`, Seite `simulation.html` (`src/simulation-seite.js`), Tests `tests/simulation.test.js`.
+
+## Ziel
+
+Patrick (15.12.2026): ein Reiter „Simulation“. Ein Klick auf einen Knopf führt die laufende Bewegung flüssig in die neue über, z. B. Trab → Gehen → Stehen. Später auch in Sitz, Platz und Pfote geben.
+
+## Was neu ist
+
+- **Welt statt Laufband.** Die Gangarten in `gaits.js` laufen auf der Stelle. Die Simulation bewegt den Hund durch eine Welt. Eine Pfote am Boden bleibt in der Welt stehen, bis sie angehoben wird (Regel „Pfoten kleben“).
+- **Schwung in Weltkoordinaten.** Ein Schritt beginnt, wo die Pfote abgehoben hat, und endet um die halbe Schrittlänge vor der Standmitte, dort, wo der Körper bei der Landung sein wird. Bei gleichem Tempo ist das genau die Bahn von `pawPath`.
+- **Gangwechsel.** Alle Werte einer Gangart (Takt, Stützanteil, Hub, Phasenversatz, Standmitte, Rumpf, Kopf, Rute) werden über etwa 1,5 Schrittzyklen gemischt. Jedes Bein hat eine eigene Uhr. Sie wird nur in der Schwungphase um höchstens 40 % schneller oder langsamer, bis die Beinfolge der neuen Gangart stimmt. Ein Bein springt nie in seinem Zyklus.
+- **Anhalten.** Das Tempo fällt in 1,6 s auf null. Schrittlänge = Tempo × Takt, also werden die Schritte von selbst kürzer. Steht eine Pfote danach mehr als 8 px (1,3 cm) neben ihrem Standplatz, setzt Lenny sie mit einem kleinen, geraden Schritt nach.
+- **Anlaufen.** Aus dem Stand verlassen die Beine den Boden nacheinander in der Reihenfolge der Gangart, das Tempo steigt in 1 s.
+- **Kurze Schritte heben weniger.** Hub und Handwurzel-Beugung wachsen mit der Schrittlänge (mindestens 40 %).
+
+## Prüfungen (`tests/simulation.test.js`)
+
+- Eine stehende Pfote bewegt sich in der Welt nicht.
+- Eine schwingende Pfote bewegt sich nur nach vorn (außer beim Nachsetzen).
+- IK-Fehler < 4 px, alle Gelenke in ihren Grenzen, nichts unter dem Boden.
+- Kein Gelenk springt mehr als 25 px zwischen zwei Bildern (60 Bilder/s), auch beim Wechsel.
+- Aus jeder Gangart: nach 5 s steht Lenny, alle Pfoten auf ihrem Platz, 1 bis 5 immer kürzere Schritte je Bein.
+
+## Grenzen
+
+- Nur Gangarten und Stehen. Sitz, Platz und Pfote aus der Bewegung kommen in Stufe S3.
+- Das Tempo der Gangarten ist das der Studie (Gehen 31 cm/s, Trab 69 cm/s). Echte Hunde gehen schneller; das ist noch nicht kalibriert.
+- Galopp fehlt weiterhin.

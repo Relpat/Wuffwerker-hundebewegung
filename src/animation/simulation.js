@@ -1,0 +1,280 @@
+/** Stage S1/S2 – connected movement (Patrick 15.12.2026).
+ *
+ * The gaits of gaits.js run on the spot: the paws slide back in the body
+ * frame and the dog never gets anywhere. That is enough for one gait, but a
+ * change of gait or a stop needs the ground: a paw on the ground stays where
+ * it was set down until it is lifted (Patrick: "Pfoten kleben"), and a stop
+ * is only possible when the last steps end under the body.
+ *
+ * This module therefore moves the dog through a world:
+ *
+ *   - the body travels at `tempo` px/s (world x grows to the right),
+ *   - a paw in stance is fixed in the world (its toe tip during roll-off),
+ *   - a swing starts where the paw lifted and ends at the spot that lies
+ *     `reach` in front of the leg's stance centre at the moment of touchdown,
+ *     with zero world speed at both ends (identical to pawPath at constant
+ *     speed, see the note on pawPath),
+ *   - every gait value (period, duty factor, lift, phase offsets, centres,
+ *     trunk motion, tail) is a weighted mix of the gaits, so one gait melts
+ *     into the next within about one and a half strides,
+ *   - each leg has its own phase clock, which is pulled gently (±25 %)
+ *     towards the gait's offset; a leg never jumps in its cycle,
+ *   - stride = speed × period, so a slower dog takes shorter steps by itself.
+ *
+ * Stopping (S2): the speed falls to zero over HALT_ZEIT seconds, the steps get
+ * shorter, the paws land closer and closer to their stand spots. A paw that
+ * still stands more than HALT_TOLERANZ px off its spot when the body has
+ * stopped takes one more small step (dogs square up the same way). The dog
+ * stands when all four paws are home.
+ *
+ *   const sim = simulation();
+ *   sim.befehl('trot');           // 'stand' | 'walk' | 'trot' | 'run' | 'pace'
+ *   const pose = sim.schritt(dt); // pose like poseAt + pose.welt
+ */
+import { JOINTS, FAR_BIND as DEFAULT_FAR_BIND } from '../skeleton/stand.js';
+import { FRONT, HIND } from '../skeleton/limbs.js';
+import { GAITS, ROLL, ROLL_MAX, placeLimbs, gangAbschluss } from './gaits.js';
+import { TORSO_PARAMS, trunkPose } from './body.js';
+import { tailAt, tailAngles } from './tail.js';
+import { posedTrunk } from './assemble.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const frac = x => x - Math.floor(x);
+/** Signed phase difference in (-.5, .5]. */
+const wrap = x => x - Math.round(x);
+
+export const GAENGE = Object.freeze(['walk', 'trot', 'run', 'pace']);
+export const BEINE = Object.freeze(['hindNear', 'frontNear', 'hindFar', 'frontFar']);
+const VORN = k => k.startsWith('front');
+const FERN = k => k.endsWith('Far');
+
+/** Seconds for one gait to melt into the next, in periods of the slower one. */
+export const WECHSEL_PERIODEN = 1.5;
+/** Seconds from full speed to standing body (S2), and back. */
+export const HALT_ZEIT = 1.6;
+export const ANLAUF_ZEIT = 1.0;
+/** A paw this far (px) from its stand spot steps once more after the stop. */
+export const HALT_TOLERANZ = 8;
+/** Strongest pull of a swinging leg's clock towards its gait offset (share of the rate). */
+export const KOPPLUNG = .4;
+/** Clock speed of the squaring-up steps after the stop. */
+export const NACHSETZEN = 1.6;
+/** Lift share that stays for the last squaring-up steps. */
+const HUB_MIN = .4;
+/** Neck compensation per gait (head.js). */
+const KOPF = Object.freeze({ walk: .7, trot: 1, run: 1.2, pace: .78 });
+
+/** Gait speed in px/s (stride / period). */
+export const tempoVon = g => GAITS[g].stride / GAITS[g].period;
+
+/** Stance centre of a leg in the body frame (x), per gait or for the stand. */
+function zentrum(bein, gang, FAR_BIND) {
+  const vorn = VORN(bein), fern = FERN(bein);
+  const pivot = fern ? FAR_BIND[vorn ? 'farScapula' : 'farHip'] : JOINTS[vorn ? 'scapula' : 'hip'];
+  const pfote = fern ? FAR_BIND[vorn ? 'farFrontPaw' : 'farHindPaw'] : JOINTS[vorn ? 'frontPaw' : 'hindPaw'];
+  if (gang === 'stand') return pfote[0];
+  const c = GAITS[gang].center;
+  return c ? pivot[0] + c[vorn ? 'front' : 'hind'] : pfote[0];
+}
+const STAND_Y = (bein, FAR_BIND) => FERN(bein)
+  ? FAR_BIND[VORN(bein) ? 'farFrontPaw' : 'farHindPaw'][1]
+  : JOINTS[VORN(bein) ? 'frontPaw' : 'hindPaw'][1];
+
+/** Pad offset when the paw has turned by r about the planted toe tip. */
+function gerollt(bein, r) {
+  const L = VORN(bein) ? FRONT : HIND;
+  return { dx: L.toe * (Math.cos(L.toeAngle) - Math.cos(L.toeAngle + r)),
+    dy: -L.toe * (Math.sin(L.toeAngle + r) - Math.sin(L.toeAngle)) };
+}
+
+/** Weighted mix of gait values; `w` = { walk: .3, trot: .7 }. */
+const mische = (w, f) => Object.entries(w).reduce((s, [g, a]) => s + a * f(g), 0);
+
+export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BIND, ruteAusdruck = 'auto' } = {}) {
+  const startGang = GAENGE.includes(start) ? start : 'walk';
+  // Gait mix: blends from `von` to the one-hot `ziel` while `w` runs 0 → 1.
+  let von = { [startGang]: 1 }, nach = { [startGang]: 1 }, w = 1, wDauer = 1;
+  // Speed share 0 (standing) … 1 (full gait speed), eased in both directions.
+  let k = start === 'stand' ? 0 : 1, kVon = k, kZiel = k, kT = 1, kDauer = 1;
+  let befohlen = start === 'stand' ? 'stand' : startGang;
+  let zeit = 0, phase = 0, weltX = 0;
+  // Leg clocks and their offsets (follow the mix, continuous, no wrap jumps).
+  const offset = Object.fromEntries(BEINE.map(b => [b, GAITS[startGang].offsets[b]]));
+  let offsetVon = { ...offset };
+  const beine = Object.fromEntries(BEINE.map(b => [b, {
+    p: start === 'stand' ? 0 : frac(GAITS[startGang].offsets[b]),
+    // world x of the planted pad (stance) / lift-off pad (swing)
+    x: zentrum(b, start === 'stand' ? 'stand' : startGang, FAR_BIND),
+    zuHause: start === 'stand',
+    schwingt: false,
+    los: null,
+  }]));
+  const mix = () => {
+    const s = smooth(w), m = {};
+    for (const g of new Set([...Object.keys(von), ...Object.keys(nach)])) m[g] = lerp(von[g] || 0, nach[g] || 0, s);
+    return m;
+  };
+  const kJetzt = () => lerp(kVon, kZiel, smooth(kT));
+  const steht = () => kJetzt() === 0 && BEINE.every(b => beine[b].zuHause);
+
+  // Before the first step from the stand the clocks are spread inside the
+  // stance in the gait's order, so the legs leave one after the other.
+  function anlaufPhasen(gang) {
+    const g = GAITS[gang], o = BEINE.map(b => [b, frac(g.offsets[b])]).sort((a, c) => c[1] - a[1]);
+    const spanne = g.stance - ROLL - .02;
+    o.forEach(([b], i) => { Object.assign(beine[b], { p: spanne * (1 - i / 4), zuHause: false, ohneRoll: false, schwingt: false, los: null }); });
+    phase = beine[o[0][0]].p - frac(g.offsets[o[0][0]]);
+  }
+
+  function befehl(ziel) {
+    if (ziel !== 'stand' && !GAENGE.includes(ziel)) throw new Error('Unbekannter Befehl: ' + ziel);
+    if (ziel === befohlen) return;
+    const kNow = kJetzt();
+    if (ziel === 'stand') {
+      // Slow down in the gait mix of the moment, faster gaits fall back towards walk.
+      von = mix(); nach = { walk: 1 }; w = 0;
+      wDauer = Math.max(...Object.keys(von).map(g => GAITS[g].period)) * WECHSEL_PERIODEN;
+      kVon = kNow; kZiel = 0; kT = 0; kDauer = HALT_ZEIT * Math.max(.3, kNow);
+    } else {
+      if (steht()) { von = { [ziel]: 1 }; anlaufPhasen(ziel); }
+      else if (BEINE.every(b => beine[b].zuHause || beine[b].p < GAITS[ziel].stance - ROLL)) { von = mix(); anlaufPhasen(ziel); }
+      else von = mix();
+      nach = { [ziel]: 1 }; w = 0;
+      wDauer = Math.max(...[...Object.keys(von), ziel].map(g => GAITS[g].period)) * WECHSEL_PERIODEN;
+      kVon = kNow; kZiel = 1; kT = 0; kDauer = ANLAUF_ZEIT * Math.max(.3, 1 - kNow);
+      for (const b of BEINE) { beine[b].zuHause = false; beine[b].ohneRoll = false; }
+    }
+    offsetVon = { ...offset };
+    befohlen = ziel;
+  }
+
+  function schritt(dt) {
+    dt = clamp(dt, 0, .05);
+    zeit += dt;
+    w = Math.min(1, w + dt / wDauer);
+    kT = Math.min(1, kT + dt / kDauer);
+    const m = mix(), k = kJetzt();
+    const g = {
+      period: mische(m, x => GAITS[x].period),
+      stance: mische(m, x => GAITS[x].stance),
+      lift: mische(m, x => GAITS[x].lift),
+      carpalFlex: mische(m, x => GAITS[x].carpalFlex),
+      tempo: k * mische(m, tempoVon),
+    };
+    // Distance the body will travel in `rest` seconds and the gait values at
+    // that moment (k and the mix follow their eased schedules).
+    const vorschau = rest => {
+      const N = 8, h = rest / N;
+      let weg = 0, kz = k, mz = m;
+      for (let i = 0; i <= N; i++) {
+        const kk = lerp(kVon, kZiel, smooth(kT + i * h / kDauer));
+        const sw2 = smooth(w + i * h / wDauer), mm = {};
+        for (const x of new Set([...Object.keys(von), ...Object.keys(nach)])) mm[x] = lerp(von[x] || 0, nach[x] || 0, sw2);
+        const v = kk * mische(mm, tempoVon);
+        weg += (i === 0 || i === N ? .5 : 1) * v * h;
+        if (i === N) { kz = kk; mz = mm; }
+      }
+      const tz = kz * mische(mz, tempoVon), pz = mische(mz, x => GAITS[x].period), sz = mische(mz, x => GAITS[x].stance);
+      return { weg, k: kz, m: mz, reach: sz * tz * pz / 2 };
+    };
+    const ruht = steht();
+    const halt = kZiel === 0 && k === 0;
+    // Offsets follow the mix by the shortest way round.
+    const sw = smooth(w);
+    for (const b of BEINE) {
+      const zielO = mische(nach, x => GAITS[x].offsets[b]);
+      offset[b] = offsetVon[b] + wrap(zielO - offsetVon[b]) * sw;
+    }
+    if (!ruht) phase += dt / g.period;
+    weltX += g.tempo * dt;
+    const rollLen = Math.min(ROLL, g.stance * .3);
+
+    const paths = {}, pfoten = {};
+    for (const b of BEINE) {
+      const L = beine[b];
+      if (!L.zuHause) {
+        const fehler = wrap(phase + offset[b] - L.p);
+        // After the stop the last squaring-up steps come a little quicker.
+        // The pull acts only in the swing: a stance then always lasts its
+        // share of the period and the paw leaves the ground where the gait
+        // says, never too far behind the body.
+        const rate = (halt ? NACHSETZEN : 1 + (L.schwingt ? clamp(2 * fehler, -KOPPLUNG, KOPPLUNG) : 0)) / g.period;
+        L.p += dt * rate;
+        L.rate = rate;
+        // swing → stance: the paw lands where the swing ended
+        if (L.p >= 1) {
+          L.p -= 1;
+          if (L.schwingt) L.x = L.ziel ?? L.x;
+          L.schwingt = false; L.los = null;
+          // Squaring up: home when the body has stopped and the paw is on its spot.
+          if (halt && Math.abs(L.x - (weltX + zentrum(b, 'stand', FAR_BIND))) <= HALT_TOLERANZ) { L.zuHause = true; L.p = 0; }
+        }
+        // stance → swing: remember where and at which clock the pad left the ground
+        if (!L.schwingt && L.p >= g.stance && L.p < 1) { const o = L.ohneRoll ? { dx: 0, dy: 0 } : gerollt(b, ROLL_MAX); L.los = { x: L.x + o.dx, dy: o.dy, p: L.p, gerollt: !L.ohneRoll }; L.schwingt = true; }
+        // stopped body, paw in stance on its spot and not rolling: done
+        if (halt && L.p < g.stance - rollLen && Math.abs(L.x - (weltX + zentrum(b, 'stand', FAR_BIND))) <= HALT_TOLERANZ) { L.zuHause = true; L.p = 0; }
+      }
+      let x, y = 0, path;
+      if (L.zuHause || !L.schwingt) {
+        // Squaring-up steps after the stop are lifted straight, without
+        // roll-off; a roll already under way when the body stops goes on.
+        let bRoll = L.zuHause ? 0 : smooth((L.p - (g.stance - rollLen)) / rollLen);
+        if (halt && bRoll === 0) L.ohneRoll = true;
+        if (L.ohneRoll) bRoll = 0;
+        const r = ROLL_MAX * bRoll, o = gerollt(b, r);
+        x = L.x + o.dx; y = o.dy;
+        path = { u: 0, roll: r, b: bRoll, support: bRoll <= 0 };
+        L.ziel = null;
+      } else {
+        const u = clamp((L.p - L.los.p) / (1 - L.los.p), 0, 1);
+        const rest = (1 - L.p) / (L.rate || 1 / g.period);
+        // touchdown spot: reach ahead of the stance centre, where the body will
+        // be then (speed and gait mix change on their known schedule)
+        const z = vorschau(rest);
+        L.ziel = weltX + z.weg + lerp(zentrum(b, 'stand', FAR_BIND), mische(z.m, x => zentrum(b, x, FAR_BIND)), z.k) + z.reach;
+        const s = u * u * (3 - 2 * u);
+        const start = L.los;
+        x = lerp(start.x, L.ziel, s);
+        // Short steps (starting, stopping, squaring up) lift and fold less.
+        const f = clamp(1.4 * Math.abs(L.ziel - start.x) / Math.max(1, mische(m, x => GAITS[x].stride)), HUB_MIN, 1);
+        y = start.dy * (1 - smooth(u)) - g.lift * f * Math.sin(Math.PI * u) ** 2;
+        const ra = L.los.gerollt ? 1 : 0;
+        path = { u, roll: ra * ROLL_MAX * (1 - smooth(u)), b: 1, support: false, cMax: g.carpalFlex * f, rollStart: ra };
+      }
+      path.ax = x - weltX;
+      path.y = y; // placeLimbs lifts hind paws by 70 % of this (as in poseAt)
+      paths[b] = path;
+      pfoten[b] = { x, y: STAND_Y(b, FAR_BIND) + (VORN(b) ? y : y * .7), steht: path.u === 0, zuHause: L.zuHause };
+    }
+
+    // Trunk, head and tail: the gaits' motion, scaled by the speed share.
+    const zyklus = 2 * Math.PI * phase;
+    const tp = p => k * mische(m, x => TORSO_PARAMS[x][p]);
+    const bob = tp('bob') * Math.sin(2 * zyklus), pitch = tp('pitch') * Math.sin(zyklus + .45);
+    const body = { hipY: bob + pitch, shoulderY: bob - pitch, spineFlex: tp('flex') * Math.sin(zyklus + .25), enabled: k > 0 };
+    const slope = Math.atan2(body.shoulderY - body.hipY, 287), amt = k * mische(m, x => KOPF[x]);
+    const head = { enabled: k > 0, cervical: -.65 * slope + amt * .032 * Math.sin(zyklus + .8), cranium: -.6 * slope + amt * .017 * Math.sin(zyklus + 1.45) };
+    const trunk = trunkPose(body, head, null);
+    const rute = [0, 0, 0, 0, 0, 0];
+    const anteile = { ...Object.fromEntries(Object.entries(m).map(([x, a]) => [x, a * k])), stand: 1 - k };
+    for (const [x, a] of Object.entries(anteile)) {
+      if (a <= 0) continue;
+      tailAngles(tailAt(x, zeit, { expression: ruteAusdruck }))
+        .forEach((v, i) => { rute[i] += a * v; });
+    }
+    ['tailRoot', 'tail1', 'tail2', 'tail3', 'tail4', 'tail5'].forEach((n, i) => { if (rute[i]) trunk.angles[n] = (trunk.angles[n] || 0) + rute[i]; });
+
+    const joints = posedTrunk(trunk, FAR_BIND);
+    const targetError = placeLimbs(joints, { carpalFlex: g.carpalFlex }, paths, FAR_BIND);
+    const correctives = gangAbschluss(joints);
+    const support = { front: paths.frontNear.support, hind: paths.hindNear.support, frontFar: paths.frontFar.support, hindFar: paths.hindFar.support };
+    return {
+      mode: 'simulation', time: zeit, joints, trunk, body, head, support, targetError, farBind: FAR_BIND, correctives,
+      welt: { x: weltX, tempo: g.tempo, anteil: k, mix: m, befohlen, steht: steht(), pfoten },
+    };
+  }
+
+  return { befehl, schritt, get befohlen() { return befohlen; }, get steht() { return steht(); }, get weltX() { return weltX; } };
+}

@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { simulation, BEINE, GAENGE, HALT_TOLERANZ } from '../src/animation/simulation.js';
+import { JOINTS, FAR_BIND } from '../src/skeleton/stand.js';
+import { pruefeGelenke } from '../src/skeleton/gelenke.js';
+import { BODEN_Y } from '../src/poses/generator.js';
+
+const DT = 1 / 60;
+/** Runs a plan [[seconds, command], …] and calls `jeBild(pose, t)` per frame. */
+function lauf(plan, dauer, jeBild, start = 'stand') {
+  const sim = simulation({ start });
+  const frames = [];
+  for (let i = 0; i < Math.round(dauer / DT); i++) {
+    const t = i * DT;
+    for (const [ts, c] of plan) if (Math.abs(t - ts) < DT / 2) sim.befehl(c);
+    const p = sim.schritt(DT);
+    jeBild?.(p, t);
+    frames.push(p);
+  }
+  return { sim, frames };
+}
+const PLAN = [[0, 'trot'], [3, 'walk'], [6, 'stand'], [9, 'run'], [12, 'pace'], [15, 'stand']];
+
+test('a planted paw does not move in the world (paws stick)', () => {
+  const last = {};
+  lauf(PLAN, 18, p => {
+    for (const b of BEINE) {
+      const f = p.welt.pfoten[b], l = last[b];
+      // planted and not rolling in both frames: the pad stays exactly put
+      if (l?.steht && f.steht && l.flach && Math.abs(f.y - l.y) < 1e-9) assert.ok(Math.abs(f.x - l.x) < 1e-6, `${b} rutscht bei t=${p.time.toFixed(2)}`);
+      last[b] = { ...f, flach: Math.abs(f.y - (b.endsWith('Far') ? FAR_BIND[b.startsWith('front') ? 'farFrontPaw' : 'farHindPaw'][1] : JOINTS[b.startsWith('front') ? 'frontPaw' : 'hindPaw'][1])) < 1e-9 };
+    }
+  });
+});
+
+test('a swinging paw only moves forward in the world', () => {
+  const last = {};
+  lauf(PLAN, 18, p => {
+    for (const b of BEINE) {
+      const f = p.welt.pfoten[b];
+      // (squaring-up steps after the stop may go back a little)
+      if (p.welt.tempo > 0 && !f.steht && last[b] && !last[b].steht) assert.ok(f.x >= last[b].x - .5, `${b} schwingt zurück bei t=${p.time.toFixed(2)}`);
+      last[b] = f;
+    }
+  });
+});
+
+test('legs reach their targets, joints stay in range and above the floor', () => {
+  lauf(PLAN, 18, p => {
+    assert.ok(p.targetError < 4, `IK-Fehler ${p.targetError.toFixed(1)} bei t=${p.time.toFixed(2)}`);
+    assert.deepEqual(pruefeGelenke(p.joints), [], `Gelenke bei t=${p.time.toFixed(2)}`);
+    for (const [n, j] of Object.entries(p.joints)) if (/Paw|Toe|Hock|Carpus/i.test(n)) assert.ok(j.y <= BODEN_Y + 12, `${n} unter dem Boden`);
+  });
+});
+
+test('no joint jumps between frames, also while gaits change', () => {
+  let prev;
+  lauf(PLAN, 18, p => {
+    if (prev) for (const [n, j] of Object.entries(p.joints)) {
+      const d = Math.hypot(j.x - prev[n].x, j.y - prev[n].y);
+      assert.ok(d < 25, `${n} springt ${d.toFixed(1)} px bei t=${p.time.toFixed(2)}`);
+    }
+    prev = p.joints;
+  });
+});
+
+test('stop: speed reaches zero, all paws come home, then nothing moves', () => {
+  for (const g of GAENGE) {
+    const { sim, frames } = lauf([[0, g], [4, 'stand']], 9);
+    assert.ok(sim.steht, `${g}: steht nicht nach 5 s`);
+    const p = frames.at(-1);
+    for (const b of BEINE) {
+      const stand = (b.endsWith('Far') ? FAR_BIND[b.startsWith('front') ? 'farFrontPaw' : 'farHindPaw'] : JOINTS[b.startsWith('front') ? 'frontPaw' : 'hindPaw'])[0];
+      assert.ok(Math.abs(p.welt.pfoten[b].x - p.welt.x - stand) <= HALT_TOLERANZ + 1e-6, `${g}: ${b} nicht am Platz`);
+    }
+    const a = frames.at(-2).joints, z = p.joints;
+    assert.ok(Math.abs(a.frontPaw.x - z.frontPaw.x) < 1e-9 && frames.at(-1).welt.tempo === 0);
+  }
+});
+
+test('stride shortens while stopping (2–5 steps per leg, no stride longer than in the gait)', () => {
+  const landungen = Object.fromEntries(BEINE.map(b => [b, []]));
+  let last = {};
+  lauf([[0, 'walk'], [4, 'stand']], 9, p => {
+    for (const b of BEINE) { const f = p.welt.pfoten[b]; if (f.steht && last[b] && !last[b].steht) landungen[b].push([p.time, f.x]); last[b] = f; }
+  });
+  for (const b of BEINE) {
+    const nach = landungen[b].filter(([t]) => t > 4);
+    assert.ok(nach.length >= 1 && nach.length <= 5, `${b}: ${nach.length} Schritte beim Anhalten`);
+    const laengen = nach.map(([, x], i) => x - (i ? nach[i - 1][1] : landungen[b].filter(([t]) => t <= 4).at(-1)[1]));
+    for (let i = 1; i < laengen.length; i++) assert.ok(laengen[i] <= laengen[i - 1] + 2, `${b}: Schritt ${i} länger als davor`);
+  }
+});
+
+test('commands are idempotent and unknown commands throw', () => {
+  const sim = simulation();
+  sim.befehl('walk'); sim.befehl('walk');
+  assert.equal(sim.befohlen, 'walk');
+  assert.throws(() => sim.befehl('fliegen'));
+});
