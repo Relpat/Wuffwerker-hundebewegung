@@ -97,12 +97,17 @@ function mischeKnochen(JA, JB, dx, teil) {
  *               folge: { hinten: [a, z], vorn: [a, z] } share of the move per end
  *               schritte: { frontNear: [a, z], … } step windows of moving paws
  *               hub: step height in px
+ *               anlauf: trunk eases in only and arrives moving (a gait takes over)
+ *               kleben: stepped paws follow their path by IK only and stick once set down
  */
-export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16 } = {}) {
+export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16, kleben = false, anlauf = false } = {}) {
   const dx = versatz(A, B, anker);
   const fenster = ([a, z]) => smooth((t - a) / (z - a));
-  const sH = folge.hinten ? fenster(folge.hinten) : smooth(t);
-  const sV = folge.vorn ? fenster(folge.vorn) : smooth(t);
+  // anlauf: the trunk starts gently and arrives still moving (a gait follows)
+  const zug = x => { const u = clamp(x, 0, 1); return (3 * u * u - u * u * u) / 2; };
+  const rumpf = w => anlauf ? zug((t - w[0]) / (w[1] - w[0])) : fenster(w);
+  const sH = folge.hinten ? rumpf(folge.hinten) : anlauf ? zug(t) : smooth(t);
+  const sV = folge.vorn ? rumpf(folge.vorn) : anlauf ? zug(t) : smooth(t);
   // joints of the front end follow sV, everything else sH (trunk: by x between hip and shoulder)
   const xH = A.joints.hip.x, xV = A.joints.scapula.x;
   const teil = n => {
@@ -137,7 +142,10 @@ export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {},
         if (amBoden(a) && amBoden(b)) {
           const ziel = { x: lerp(a.x, b.x, s), y: lerp(a.y, b.y, s) - hub * Math.sin(Math.PI * s) };
           const loes = d.kind === 'hind' ? solveHind(J[d.pivot], ziel) : solveFront(J[d.pivot], ziel);
-          const g = 1 - smooth((Math.min(s, d.kind === 'hind' ? sH : sV) - .6) / .4);
+          // kleben: the paw stays on its path and, once set down, on its
+          // spot (legs that end standing, e.g. getting up); the IK takes
+          // over in the first quarter (a lying forearm is no IK shape)
+          const g = kleben ? smooth(t / .25) : 1 - smooth((Math.min(s, d.kind === 'hind' ? sH : sV) - .6) / .4);
           for (const n of d.kette.slice(1)) {
             const q = loes[n.startsWith('far') ? n[3].toLowerCase() + n.slice(4) : n];
             if (q) J[n] = { x: lerp(J[n].x, q.x, g), y: lerp(J[n].y, q.y, g) };

@@ -181,3 +181,19 @@ test('S3: from sit or down straight into a gait, the body never pauses', () => {
     assert.ok(ruck < 5, `${pose} → ${gang}: Ruck ${ruck.toFixed(1)} px/Bild`);
   }
 });
+
+test('S3: sit → gait: hind paws stick and push, the forepaws step first', () => {
+  // Patrick 15.12.2026: "die Hinterbeine kleben fest … die Vorderpfoten gehen los, es gibt so einen Schub"
+  for (const gang of ['walk', 'run']) {
+    let start = null, ersterHeber = null, hintenMax = 0;
+    lauf([[0, 'sitz'], [4, gang]], 6, (p, t) => {
+      if (t < 4) return;
+      const f = p.welt.pfoten;
+      start ??= { hindNear: f.hindNear.x, hindFar: f.hindFar.x };
+      for (const b of ['frontNear', 'frontFar', 'hindNear', 'hindFar']) if (!f[b].steht && !ersterHeber) ersterHeber = b;
+      if (p.welt.haltung !== undefined) for (const b of ['hindNear', 'hindFar']) hintenMax = Math.max(hintenMax, Math.abs(f[b].x - start[b]));
+    });
+    assert.ok(ersterHeber.startsWith('front'), `${gang}: zuerst hebt ${ersterHeber}`);
+    assert.ok(hintenMax < 1, `${gang}: Hinterpfote rutscht ${hintenMax.toFixed(1)} px beim Aufstehen`);
+  }
+});
