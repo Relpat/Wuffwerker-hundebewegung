@@ -69,7 +69,7 @@ export function versatz(A, B, anker) {
 }
 
 /** Bone-wise blend of two joint sets (B already shifted by dx). */
-function mischeKnochen(JA, JB, dx, teil, bogen = 0) {
+function mischeKnochen(JA, JB, dx, teil, bogen = 0, extra = () => 0) {
   const J = {};
   const besuch = (n, w) => {
     for (const c of KINDER[n] || []) {
@@ -77,7 +77,7 @@ function mischeKnochen(JA, JB, dx, teil, bogen = 0) {
       const a = JA[c], b = JB[c], pa = JA[n], pb = JB[n];
       const wa = Math.atan2(a.y - pa.y, a.x - pa.x), wb = Math.atan2(b.y - pb.y, b.x - pb.x);
       const la = Math.hypot(a.x - pa.x, a.y - pa.y), lb = Math.hypot(b.x - pb.x, b.y - pb.y);
-      const wi = lerpWinkel(wa, wb, s), l = lerp(la, lb, s);
+      const wi = lerpWinkel(wa, wb, s) + extra(c), l = lerp(la, lb, s);
       J[c] = { x: J[n].x + Math.cos(wi) * l, y: J[n].y + Math.sin(wi) * l };
       besuch(c, w);
     }
@@ -99,9 +99,10 @@ function mischeKnochen(JA, JB, dx, teil, bogen = 0) {
  *               hub: step height in px
  *               anlauf: trunk eases in only and arrives moving (a gait takes over)
  *               bogen: the trunk rises by this many px half way (a push up and over the paws)
+ *               welle: { joint: [deg, a, z, waves] } extra turn of the bone ending in that joint
  *               kleben: stepped paws follow their path by IK only and stick once set down
  */
-export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16, kleben = false, anlauf = false, bogen = 0 } = {}) {
+export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {}, hub = 16, kleben = false, anlauf = false, bogen = 0, welle = null } = {}) {
   const dx = versatz(A, B, anker);
   const fenster = ([a, z]) => smooth((t - a) / (z - a));
   // anlauf: the trunk starts gently and arrives still moving (a gait follows)
@@ -117,7 +118,16 @@ export function verbinde(A, B, t, { anker = 'hinten', folge = {}, schritte = {},
     const x = A.joints[n]?.x ?? xH;
     return lerp(sH, sV, clamp((x - xH) / (xV - xH), 0, 1));
   };
-  const J = mischeKnochen(A.joints, B.joints, dx, teil, bogen);
+  // welle: the body is no rigid doll; every part of the spine, the neck and
+  // the tail moves on its own during the transition: { bone end: [deg, start, end, waves] }
+  // turns that bone by deg·sin(waves·π·u) in its window (u 0…1, ends at 0).
+  const extra = !welle ? () => 0 : c => {
+    const w = welle[c];
+    if (!w) return 0;
+    const [grad, a = 0, z = 1, wellen = 1] = w, u = clamp((t - a) / (z - a), 0, 1);
+    return grad * Math.PI / 180 * Math.sin(wellen * Math.PI * u) * Math.sin(Math.PI * u);
+  };
+  const J = mischeKnochen(A.joints, B.joints, dx, teil, bogen, extra);
   const pfoten = {};
   for (const [bein, d] of Object.entries(BEIN)) {
     const a = A.joints[d.pfote], b = { x: B.joints[d.pfote].x + dx, y: B.joints[d.pfote].y };

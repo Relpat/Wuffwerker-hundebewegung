@@ -100,13 +100,22 @@ export const POSEN_WEGE = Object.freeze({
   'sitz>pfote': { anker: 'hinten', schritte: { frontNear: [0, 1] } },
 });
 
+/** The body moves everywhere at once, each part on its own time
+ * (Patrick 15.12.2026: "nicht wie eine Puppe, die man nach vorne schiebt"):
+ * the back rounds while gathering and stretches in the push, the neck dips
+ * and the head comes up against it, the tail swings after (posenfolge welle). */
+export const KOERPER_WELLE = Object.freeze({
+  lumbar: [9, 0, 1, 2], pelvis: [7, .05, 1, 2], spine: [4, 0, .9, 2],
+  neckBase: [10, 0, .85, 1], occiput: [-8, .1, 1, 1],
+  tail1: [-10, 0, 1, 2], tail2: [-12, .1, 1, 2], tail3: [-14, .2, 1, 2],
+});
 /** Getting up straight into a gait (Patrick 15.12.2026: "die Hinterbeine
  * kleben fest … die Vorderpfoten gehen los, es gibt so einen Schub"): the
  * hind paws stay where they are and push the body forward over them, the
  * forepaws take the first steps. Only when a gait follows; a plain "Stehen"
  * still uses the preset backwards. */
 export const AUFBRUCH = Object.freeze({
-  sitz: { anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, .95] }, schritte: { frontNear: [.25, .65], frontFar: [.45, .85] }, hub: 22, kleben: true, anlauf: true },
+  sitz: { anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, .95] }, schritte: { frontNear: [.25, .65], frontFar: [.45, .85] }, hub: 22, kleben: true, anlauf: true, welle: KOERPER_WELLE },
 });
 /** Leap into the run (Patrick 15.12.2026: "hinten abgestoßen und die
  * Vorderpfoten strecken sich, wie so ein Sprung nach vorne, dann fängt das
@@ -119,9 +128,15 @@ export const ABSPRUNG = Object.freeze({
   rumpf: { vorn: -5, hinten: -20, vor: 25, lende: -8 },
   kopf: { hals: 6, kopf: -4 },
   rute: 'happy',
-  beine: { vorn: { pfote: [115, -60] }, hinten: { pfote: [-95, 0] } },
+  beine: { vorn: { pfote: [135, -55] }, hinten: { pfote: [-95, 0] } },
 });
-export const SPRUNG_WEG = Object.freeze({ anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, 1] }, anlauf: true, bogen: 28 });
+const sprungWeg = extra => Object.freeze({ anker: 'hinten', folge: { hinten: [0, 1], vorn: [0, 1] }, anlauf: true, bogen: 28, welle: KOERPER_WELLE, ...extra });
+export const SPRUNG_WEGE = Object.freeze({
+  sitz: sprungWeg({}),
+  // lying: the forelegs leave the floor at once and reach far forward,
+  // on their own clock ahead of the trunk (Patrick: "die können ruhig weiter nach vorne")
+  platz: sprungWeg({ schritte: { frontNear: [0, .7], frontFar: [.06, .78] } }),
+});
 export const SPRUNG_DAUER = Object.freeze({ sitz: .75, platz: .9 });
 /** Clock of the leap at which the run takes over (still moving). */
 export const SPRUNG_UEBERGABE = .96;
@@ -415,7 +430,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   /** Pose of a transition at t, its frame's world x and the world x of the target pose. */
   function uebergang(von, nach, t, gang = false) {
     if (gang === 'sprung') {
-      const p = verbinde(ganz(von), absprung(), t, SPRUNG_WEG);
+      const p = verbinde(ganz(von), absprung(), t, SPRUNG_WEGE[von]);
       return { p, rahmen: posenWelt, ende: posenWelt + p.verbindung.dx };
     }
     if (gang && nach === 'stand' && AUFBRUCH[von]) {
