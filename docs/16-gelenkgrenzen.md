@@ -61,6 +61,6 @@ Bewegungen haben eine Vorbewegung. Nie alles gleichzeitig.
 ### Gang
 
 - Pfote in vier Phasen: klebt im Stand am Boden, rollt ab (Zehen zuletzt, `ROLL` 12 % des Zyklus), hängt im Schwung locker (Handwurzel faltet bis kurz vor Mitte, öffnet bis 88 %), setzt mit Bodentempo auf. Tempo ist an allen Phasengrenzen stetig.
-- Vorher: Spitze 2,8 m/s und rund 55 g am Schwungbeginn. Jetzt höchstens etwa 1,1 m/s und 2 g (Schritt), 4 g (Laufen) relativ zum Körper.
+- Vorher: Spitze 2,8 m/s und rund 55 g am Schwungbeginn. Jetzt höchstens etwa 1,1 m/s relativ zum Körper, Beschleunigung etwa 1,3 g (Schritt), 2 g (Trab), 4 g (Laufen).
 - Schrittlängen größer, Standmitte hinter Hüfte und Schulterblatt. Hüfte schwingt im Schritt 39°, im Laufen 40° (Studien 43–53°). Die Vorschau „Große Schritte“ ist damit Standard, der Schalter entfällt.
 - Hüfte weit gestreckt: Umriss an Oberschenkel-Rückseite und Rutenansatz bleibt gerade (wie beim Schlafen).
