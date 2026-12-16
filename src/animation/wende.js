@@ -178,6 +178,8 @@ export function wende(sim, { start = 'fern' } = {}) {
   let hin = null; // { gang, phase: 'laufen' | 'stoppt' | 'pause', uhr }
   const beine = Object.fromEntries(BEINE.map(b => [b, { plant: null, alt: null, los: 0 }]));
   let s = 0, ruhe = 0;
+  // walking speed in the turn (m/s); null = the slowest walk
+  let drehTempo = null;
 
   const dreht = () => phase !== 'gerade' && phase !== 'anhalten';
 
@@ -205,7 +207,7 @@ export function wende(sim, { start = 'fern' } = {}) {
     const P = weg.pos(s), h0 = ((weg.h(s) % TAU) + TAU) % TAU;
     weg = wegKurve({ s0: s, X0: P[0], Z0: P[1], h0 });
     tempoAlt = sim.tempoVon('walk');
-    sim.tempo('walk', TEMPO.walk.min);
+    sim.tempo('walk', drehTempo ?? TEMPO.walk.min);
     sim.befehl('walk');
     phase = 'dreht'; uhr = 0;
   }
@@ -308,5 +310,7 @@ export function wende(sim, { start = 'fern' } = {}) {
     schritt, umdrehen, befehl, hinUndHer,
     get phase() { return phase; }, get dreht() { return dreht(); }, get hin() { return !!hin; },
     get spur() { return weg.pos(s)[1]; },
+    /** Walking speed during a turn (m/s, null = slowest walk). */
+    set drehTempo(v) { drehTempo = v; }, get drehTempo() { return drehTempo; },
   };
 }

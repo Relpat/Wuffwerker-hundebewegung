@@ -20,9 +20,22 @@ Patrick (16.12.2026): Bereich „Interaktion“ im Querformat. Lenny etwas klein
 - **Ball** (`ball.js`): Schwerkraft, Abprallen (45 %), Rollreibung 2,2 m/s², Wände an den Büschen. `ruhe()` rechnet den Ruhepunkt voraus; dorthin läuft Lenny.
 - Neue Simulations-Eigenschaft `sim.rute` (Rutenausdruck zur Laufzeit, Federschicht lässt die Rute überschwingen).
 
+## Nachtrag 16.12.2026: zügiger, Energie, Spielfeld
+
+Patrick: „Das muss ein bisschen zügiger gehen … so ein Energielevel … isometrischer … der Ball verschwindet nicht hinter Lenny“.
+
+- **Energie-Regler** (0 träge … 1 munter, Standard 0,7, im Gerät gespeichert). `nachEnergie(e)` in `verhalten.js` setzt:
+  - `sim.schwung` 0,8–1,8: Anlaufen, Anhalten und Tempowechsel so viel schneller (neu in `simulation.js`, Standard 1 = bisher).
+  - `wd.drehTempo` 0,45–1,0 m/s: Gehtempo in der Wende (neu in `wende.js`, Standard = langsamster Schritt). Wende 5,3 s → 2,7 s, Gelenke in ihren Grenzen (Test).
+  - Bummeln 0,6–1,3 m/s, bei Energie öfter Trab; Jagen Laufen 2,4–3,4 m/s, ab Energie 0,6 Galopp bis 6 m/s (kurz vor dem Ball Laufen); Bringen Trab 1,2–2,3 m/s.
+  - Ruhezeiten ×1,4 … ×0,6, Hinlegen seltener, Wedeln für volle Spiellaune 1300 … 450 px, Aufnehmen schneller, Warten 10 … 22 s.
+- Platz für die Wende hinter dem Maul wächst mit dem Wendetempo (er läuft aus der schnelleren Wende länger aus).
+- **Spielfeld mehr von oben:** Tiefe mit 22° statt 8° (Spuren auf dem Bildschirm ~180 px auseinander), Horizont höher, Wiese mit Verlauf, Grasbüschel nach hinten kleiner, Büsche vom Horizont bis vorn. Die 3D-Wende wird mit denselben 22° gezeichnet. Lenny selbst bleibt die Seitenansicht (das 2D-Rig hat keine Draufsicht).
+- **Ball immer vorn:** wird nach Lenny gezeichnet, sein Schatten liegt auf seiner Spur.
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.
-- Eine Wende dauert etwa 5 s (Gehen im langsamsten Tempo). Ein Apportier-Durchgang mit zwei Wenden dauert 10–15 s.
+- Eine Wende dauert je nach Energie 2,7 bis 5 s.
 - Beim Aufnehmen gleitet der Ball das letzte Stück (bis ~8 cm) ins Maul.
 - `?debug` an der URL legt `window.ia` für Aufnahmen und Prüfungen an.

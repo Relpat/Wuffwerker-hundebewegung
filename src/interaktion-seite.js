@@ -9,7 +9,7 @@ import { simulation, PX_PRO_M } from './animation/simulation.js';
 import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
-import { wende, WENDE, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
+import { wende, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
 import { layers3d, zeichne3d } from './3d/render3d.js';
 import { pose3d } from './3d/skeleton3d.js';
 import { verhalten, kopfSenken, maulPunkt } from './animation/verhalten.js';
@@ -18,7 +18,7 @@ import './style.css';
 
 const $ = s => document.querySelector(s);
 // Field about 5 m wide (3000 px), Lenny about a sixth of it.
-const BREITE = 3000, VIEW = [0, -520, BREITE, 1300];
+const BREITE = 3000, VIEW = [0, -330, BREITE, 1300];
 const BODEN = JOINTS.hindPaw[1];
 // The simulation starts with the withers at X = 550: shift the world so he
 // starts left of the middle.
@@ -26,7 +26,11 @@ const VERSATZ = 450;
 // The ball bounces off the bushes at the sides; Lenny keeps further in
 // (a turn swings him some 300 px past where he stops).
 const BALL_FELD = [400, BREITE - 400];
-const SIN_P = Math.sin(WENDE.pitch * Math.PI / 180), DEG = 180 / Math.PI;
+// More from above than the simulation (Patrick 16.12.2026: „isometrischer“):
+// the two lanes lie further apart on screen, more meadow is in view. The 3D
+// Lenny of a turn is drawn from the same angle.
+const PITCH = 22;
+const SIN_P = Math.sin(PITCH * Math.PI / 180), DEG = 180 / Math.PI;
 /** Screen height of a point at depth Z in the floor plane (far lane = 0). */
 const tiefe = Z => SIN_P * (SPUR / 2 - Z);
 const STATUS = {
@@ -38,6 +42,12 @@ const STATUS = {
 const sim = simulation({ start: 'stand', antrieb: 'kraft' });
 const wd = wende(sim);
 const hirn = verhalten(sim, wd, { feld: [-VERSATZ, BREITE - VERSATZ] });
+// Energy level (Patrick 16.12.2026): slider, kept on this device
+const ENERGIE_KEY = 'wuffwerker-energie';
+const energieRegler = $('#ia-energie');
+energieRegler.value = localStorage.getItem(ENERGIE_KEY) ?? '0.7';
+hirn.energie = Number(energieRegler.value);
+energieRegler.addEventListener('input', () => { hirn.energie = Number(energieRegler.value); localStorage.setItem(ENERGIE_KEY, energieRegler.value); });
 let pose = sim.schritt(0), bild = wd.schritt(pose, 0), out = hirn.schritt(bild, 0);
 // The ball lies on the near lane, right of Lenny.
 let ballZ = -SPUR / 2;
@@ -69,24 +79,27 @@ function busch(x, y, s, i) {
 }
 /** Static background, built once. */
 const HINTERGRUND = (() => {
-  const [vx, vy, vw, vh] = VIEW, hor = BODEN - 70;
+  const [vx, vy, vw, vh] = VIEW, hor = BODEN - 170, unten = vy + vh;
   let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/>`;
-  // far trees and a hedge line
-  for (let i = 0; i < 8; i++) {
-    const x = 150 + i * 400 + zufall(i, 1) * 120, h = 360 + zufall(i, 2) * 160, k = 95 + zufall(i, 3) * 40;
-    s += `<path d="M${x - 10} ${hor} L${x - 5} ${hor - h + k} L${x + 6} ${hor - h + k} L${x + 11} ${hor} Z" fill="#CDBB9E"/>`;
-    for (let j = 0; j < 5; j++) s += `<circle cx="${(x + Math.cos(j * 1.3 + i) * k * .5).toFixed(1)}" cy="${(hor - h + k * .5 + Math.sin(j * 1.3 + i) * k * .35).toFixed(1)}" r="${(k * (.45 + zufall(i, 4 + j) * .2)).toFixed(1)}" fill="${j % 2 ? '#DCE3C2' : '#D3DBB6'}"/>`;
+  // far trees and a hedge line on the horizon
+  for (let i = 0; i < 9; i++) {
+    const x = 120 + i * 350 + zufall(i, 1) * 110, h = 250 + zufall(i, 2) * 110, k = 70 + zufall(i, 3) * 30;
+    s += `<path d="M${x - 7} ${hor} L${x - 4} ${hor - h + k} L${x + 4} ${hor - h + k} L${x + 8} ${hor} Z" fill="#D2C3A8"/>`;
+    for (let j = 0; j < 5; j++) s += `<circle cx="${(x + Math.cos(j * 1.3 + i) * k * .5).toFixed(1)}" cy="${(hor - h + k * .5 + Math.sin(j * 1.3 + i) * k * .35).toFixed(1)}" r="${(k * (.45 + zufall(i, 4 + j) * .2)).toFixed(1)}" fill="${j % 2 ? '#DFE5C8' : '#D7DEBD'}"/>`;
   }
-  s += `<rect x="${vx}" y="${hor - 40}" width="${vw}" height="60" rx="30" fill="#DCE3C2"/>`;
-  s += `<rect x="${vx}" y="${hor}" width="${vw}" height="${vy + vh - hor}" fill="#EAE3CC"/>`;
-  s += `<rect x="${vx}" y="${BODEN - 4}" width="${vw}" height="${vy + vh - BODEN + 4}" fill="#E4DCC2"/>`;
-  // grass tufts fixed in the field
-  for (let i = 0; i < 60; i++) {
-    const x = zufall(i, 7) * vw, y = hor + 20 + zufall(i, 8) * (vy + vh - hor - 30);
-    s += `<path d="M${x.toFixed(0)} ${y.toFixed(0)} l6 -16 l4 14 l5 -12 l3 14 Z" fill="#CFC9A6" opacity=".8"/>`;
+  s += `<rect x="${vx}" y="${hor - 30}" width="${vw}" height="45" rx="22" fill="#DFE5C8"/>`;
+  // the meadow, seen from above: lighter far away, darker near
+  s += `<defs><linearGradient id="ia-wiese" x1="0" y1="${hor}" x2="0" y2="${unten}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EEE8D2"/><stop offset="1" stop-color="#E0D7BA"/></linearGradient></defs>`;
+  s += `<rect x="${vx}" y="${hor}" width="${vw}" height="${unten - hor}" fill="url(#ia-wiese)"/>`;
+  // grass tufts: smaller towards the horizon
+  for (let i = 0; i < 90; i++) {
+    const t = zufall(i, 8), y = hor + 10 + t * t * (unten - hor - 20), x = zufall(i, 7) * vw, k = .5 + t;
+    s += `<path d="M${x.toFixed(0)} ${y.toFixed(0)} l${(6 * k).toFixed(1)} ${(-16 * k).toFixed(1)} l${(4 * k).toFixed(1)} ${(14 * k).toFixed(1)} l${(5 * k).toFixed(1)} ${(-12 * k).toFixed(1)} l${(3 * k).toFixed(1)} ${(14 * k).toFixed(1)} Z" fill="#CFC9A6" opacity=".8"/>`;
   }
-  // bushes at both ends: the ball bounces off them
-  s += busch(BALL_FELD[0] - 150, BODEN + 30, 1.6, 1) + busch(BALL_FELD[1] + 150, BODEN + 30, 1.6, 2);
+  // bushes at both ends, from the horizon to the front: the ball bounces off them
+  for (const [x, i] of [[BALL_FELD[0] - 150, 1], [BALL_FELD[1] + 150, 2]]) {
+    s += busch(x, hor + 60, 1.1, i) + busch(x, BODEN + 40, 1.4, i + 5) + busch(x, unten + 40, 1.8, i + 9);
+  }
   return s;
 })();
 
@@ -108,7 +121,7 @@ function lennySvg() {
   let s = '';
   if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia' }) + '</g>';
   if (b.d3 > 0) {
-    const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: WENDE.pitch, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
+    const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: PITCH, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
     const pr = r.cam.project(b.w[0], b.w[1], 0);
     const tx = b.P[0] + VERSATZ - pr.x, ty = b.w[1] + tiefe(b.P[1]) - pr.y;
     s += `<g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)})"${b.d3 < 1 ? ` opacity="${b.d3.toFixed(2)}"` : ''}>` + zeichne3d(r, { farben: LENNY_FARBEN }) + '</g>';
@@ -118,10 +131,9 @@ function lennySvg() {
 
 function zeichne() {
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" preserveAspectRatio="xMidYMid slice"><style>${lennyBewegung}</style>${HINTERGRUND}`;
-  const imMaul = ball.zustand === 'maul', hinten = !imMaul && !hand && ballZ > bild.P[1];
-  if (hinten) svg += ballSvg(ball.x, ball.y, true);
-  svg += lennySvg();
-  if (!hinten) svg += ballSvg(ball.x, ball.y, !imMaul);
+  // the ball is always in front (Patrick 16.12.2026: „verschwindet nicht
+  // hinter Lenny“); its shadow lies on its lane
+  svg += lennySvg() + ballSvg(ball.x, ball.y, ball.zustand !== 'maul');
   $('#ia-stage').innerHTML = svg + '</svg>';
   $('#ia-status').textContent = STATUS[out.zustand] || out.zustand;
   $('#ia-laune').style.width = `${Math.round((out.animiert ? 1 : out.aufregung) * 100)}%`;

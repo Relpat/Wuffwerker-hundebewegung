@@ -45,7 +45,7 @@ export const VERHALTEN = Object.freeze({
    * still speeding up. The larger values: better short, then creep on. */
   stopK: { walk: 1.2, trot: 1.1, run: 1.05, gallop: 1.0, pace: .9 },
   /** Below this rest distance (px) a gait is too fast: walk the last bit. */
-  kurz: { run: 1500, trot: 700 },
+  kurz: { gallop: 2400, run: 1500, trot: 700 },
   /** A spot counts as reached within this many px. */
   toleranz: 45,
   /** Wander targets keep this far from the field edges (px): a turn swings
@@ -61,8 +61,9 @@ export const VERHALTEN = Object.freeze({
   kopfTempo: 2.2, schnupperTiefe: .8,
   /** Pick-up and drop: head down, hold, head up (s). */
   aufnehmen: [.5, .15, .45],
-  /** A spot closer than this behind the mouth (px): walk on first, then turn. */
-  bogen: 650,
+  /** A spot closer than this behind the mouth (px, plus the stop out of
+   * the turn): walk on first, then turn. */
+  bogen: 450,
   /** Lenny stops this far (px) in front of the thrower's spot. */
   bringAbstand: 160,
 });
@@ -77,6 +78,22 @@ const zwischen = ([a, b], z) => a + (b - a) * z();
  * from the hip to the withers), the forelegs bend at the elbow with their
  * paws where they stand (IK, solveFrontPad), then the neck swings down
  * about its root and the head nods further about the occiput. */
+/** Energy level (Patrick 16.12.2026: „Energielevel, was die Beschleunigung
+ * und Energie angeht, die der Hund mit sich bringt“), e = 0 (träge) … 1
+ * (munter). It sets how fast he starts, stops and turns (sim.schwung,
+ * wd.drehTempo), his speeds, how long he rests and how quickly he gets keen. */
+export function nachEnergie(e) {
+  const l = (a, b) => a + (b - a) * e;
+  return {
+    schwung: l(.8, 1.8), drehTempo: l(.45, 1.0),
+    bummeln: { tempo: [l(.6, .9), l(.9, 1.3)], trab: l(0, .45), trabTempo: [l(1.1, 1.5), l(1.4, 2.2)] },
+    jagen: e > .6 ? { gang: 'gallop', tempo: l(3.2, 6) } : { gang: 'run', tempo: l(2.4, 3.4) },
+    bringen: { gang: 'trot', tempo: l(1.2, 2.3) },
+    dauer: l(1.4, .6), liegen: l(.35, .1), wedelWeg: l(1300, 450),
+    aufnehmen: l(1.25, .75), warten: l(10, 22),
+  };
+}
+
 export const KOPF = Object.freeze({ vorn: 14, hals: 62, kopf: 18 });
 const HALS = ['neckBase', 'neckMid', 'occiput', 'nose', 'jaw', 'chin'], SCHAEDEL = ['nose', 'jaw', 'chin'];
 const HINTEN = new Set(['hip', 'stifle', 'hock', 'hindPaw', 'hindToe', 'farHip', 'farStifle', 'farHock', 'farHindPaw', 'farHindToe']);
@@ -115,6 +132,13 @@ export const maulPunkt = J => ({ x: J.nose.x * .55 + J.chin.x * .45, y: J.nose.y
 
 export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = {}) {
   const V = VERHALTEN;
+  let energie = .5, E = nachEnergie(energie);
+  function setzeEnergie(e) {
+    energie = clamp(e, 0, 1); E = nachEnergie(energie);
+    sim.schwung = E.schwung; wd.drehTempo = E.drehTempo;
+  }
+  setzeEnergie(energie);
+  const mal = ([a, b], k) => [a * k, b * k];
   let zustand = 'stehen', uhr = 0, dauer = 1, kopf = 0, kopfZiel = 0, zittern = 0;
   let aufregung = 0, animiert = false, traegt = false, ziel = null, zuletzt = null, ruheUhr = 0;
   let wurf = null; // { ballX, werferX }
@@ -150,7 +174,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         // behind him. A turn is a half circle that ends where it began, but
         // facing back: the mouth then sits ~400 px nearer the spot. A spot
         // closer than `bogen` behind: walk on a bit first, then turn.
-        if (-rest < V.bogen) { sim.tempo('walk', .6); wd.befehl('walk'); z.phase = 'ausholen'; return; }
+        if (-rest < bogen()) { sim.tempo('walk', .6); wd.befehl('walk'); z.phase = 'ausholen'; return; }
         wende_(); z.phase = 'drehen'; return;
       }
       // still moving (e.g. out of a turn) and the spot is near: stop first
@@ -158,6 +182,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       if (rest <= V.toleranz || (!sim.steht && rest < V.stopK.walk * v + 250)) { if (!sim.steht || sim.befohlen !== 'stand') wd.befehl('stand'); z.phase = 'halt'; return; }
       // the gait: what was asked, but slower for short distances
       let g = z.versuche ? 'walk' : (z.gang || 'walk'), t = z.versuche ? sim.bereich('walk').min : z.tempo;
+      if (g === 'gallop' && rest < V.kurz.gallop) { g = 'run'; t = null; }
       if (g === 'run' && rest < V.kurz.run) { g = 'trot'; t = null; }
       if (g === 'trot' && rest < V.kurz.trot) { g = 'walk'; t = z.versuche ? t : .8; }
       if (t) sim.tempo(g, clamp(t, sim.bereich(g).min, sim.bereich(g).max));
@@ -166,7 +191,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     }
     if (z.phase === 'ausholen') {
       const v = sim.tempoIst() * PX_PRO_M;
-      if (-rest + V.stopK.walk * v >= V.bogen) { wende_(); z.phase = 'drehen'; }
+      if (-rest + V.stopK.walk * v >= bogen()) { wende_(); z.phase = 'drehen'; }
       return;
     }
     if (z.phase === 'laeuft') {
@@ -183,6 +208,9 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     }
   }
   const angekommen = () => ziel?.phase === 'da';
+  /** Room needed behind the mouth for a turn: the turn brings the mouth
+   * ~400 px nearer, then he stops out of the turn's walk (≈ .5 s × speed). */
+  const bogen = () => V.bogen + .55 * E.drehTempo * PX_PRO_M;
   /** Turn round. The turn itself walks at the slowest walk; afterwards
    * wende.js puts back the walk speed from before, so set that slow too
    * (else he speeds up out of the turn and overshoots). */
@@ -200,13 +228,15 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       X = clamp(hier - vorn * (V.mindestWeg + r * 600), a, e);
     }
     setze('bummeln');
-    geheZu(X, { gang: V.bummeln.gang, tempo: zwischen(V.bummeln.tempo, zufall) });
+    // a lively dog trots now and then
+    if (zufall() < E.bummeln.trab) geheZu(X, { gang: 'trot', tempo: zwischen(E.bummeln.trabTempo, zufall) });
+    else geheZu(X, { gang: 'walk', tempo: zwischen(E.bummeln.tempo, zufall) });
   }
   function danachBummeln() {
     const r = zufall();
-    if (r < .45) { setze('schnuppern', zwischen(V.schnuppern, zufall)); return; }
-    if (r < .7 && zuletzt !== 'liegen') { setze('liegen', zwischen(V.liegen, zufall)); wd.befehl('platz'); return; }
-    setze('stehen', zwischen(V.stehen, zufall));
+    if (r < .45) { setze('schnuppern', zwischen(mal(V.schnuppern, E.dauer), zufall)); return; }
+    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl('platz'); return; }
+    setze('stehen', zwischen(mal(V.stehen, E.dauer), zufall));
   }
 
   // ---- events from the page -----------------------------------------------
@@ -214,7 +244,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function wedeln(px) {
     if (traegt) return;
     if (!animiert) {
-      aufregung = clamp(aufregung + px / V.wedelWeg, 0, 1);
+      aufregung = clamp(aufregung + px / E.wedelWeg, 0, 1);
       if (aufregung >= 1) { animiert = true; setze('bereit'); ziel = null; if (sim.befohlen !== 'stand') wd.befehl('stand'); return; }
       if (zustand !== 'neugierig' && zustand !== 'liegen') { setze('neugierig', V.neugierig); ziel = null; if (sim.befohlen !== 'stand' && sim.befohlen !== 'sitz') wd.befehl('stand'); }
       if (zustand === 'neugierig') uhr = 0;
@@ -232,7 +262,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     if (!animiert) return false;
     wurf = { ballX, werferX };
     setze('jagen');
-    geheZu(ballX, { maul: true, gang: V.jagen.gang, tempo: V.jagen.tempo });
+    geheZu(ballX, { maul: true, gang: E.jagen.gang, tempo: E.jagen.tempo });
     return true;
   }
 
@@ -275,7 +305,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
           if (richtung(b) * (hand.x - kopfX) < -250) wende_();
         }
         // no ball in the hand for long: he stops waiting
-        if (!hand && uhr > V.warten) beruhigen(b);
+        if (!hand && uhr > E.warten) beruhigen(b);
         break;
       }
       case 'jagen':
@@ -285,7 +315,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         else if (angekommen() && ballX !== null) { geheZu(ballX, { maul: true }); }
         break;
       case 'aufnehmen': {
-        const [ab, halt, auf] = V.aufnehmen;
+        const [ab, halt, auf] = V.aufnehmen.map(x => x * E.aufnehmen);
         kopfZiel = uhr < ab + halt ? 1 : 0;
         if (!traegt && uhr >= ab) { traegt = true; ereignis = 'nehmen'; }
         if (uhr >= ab + halt + auf) {
@@ -293,7 +323,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
           const werfer = clamp(wurf?.werferX ?? b.P[0], L + V.rand * .6, R - V.rand * .6);
           // stop in front of the thrower, on the side he comes from
           const seite = Math.sign(b.P[0] - werfer) || 1;
-          geheZu(werfer + seite * V.bringAbstand, { maul: true, gang: V.bringen.gang, tempo: V.bringen.tempo });
+          geheZu(werfer + seite * V.bringAbstand, { maul: true, gang: E.bringen.gang, tempo: E.bringen.tempo });
         }
         break;
       }
@@ -302,10 +332,10 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         if (angekommen()) setze('ablegen');
         break;
       case 'ablegen': {
-        const [ab, halt, auf] = V.aufnehmen;
+        const [ab, halt, auf] = V.aufnehmen.map(x => x * E.aufnehmen);
         kopfZiel = uhr < ab + halt ? .9 : 0;
         if (traegt && uhr >= ab) { traegt = false; ereignis = 'ablegen'; }
-        if (uhr >= ab + halt + auf) { setze('warten', V.warten); wd.befehl('sitz'); }
+        if (uhr >= ab + halt + auf) { setze('warten', E.warten); wd.befehl('sitz'); }
         break;
       }
       case 'warten':
@@ -316,7 +346,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     // the head moves only while he stands on four paws and goes straight
     const darf = sim.steht && sim.haltung === 'stand' && !wd.dreht && wd.phase === 'gerade';
     const soll = darf ? clamp(kopfZiel, 0, 1) : 0;
-    const d = V.kopfTempo * dt;
+    const d = V.kopfTempo / E.aufnehmen * dt;
     kopf = kopf < soll ? Math.min(soll, kopf + d) : Math.max(soll, kopf - d);
     ruheUhr = sim.steht ? ruheUhr + dt : 0;
     return { kopf, zittern: kopf > .3 ? zittern : 0, traegt, zustand, aufregung, animiert, ereignis };
@@ -327,5 +357,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     schritt, wedeln, genommen, geworfen,
     get zustand() { return zustand; }, get animiert() { return animiert; }, get aufregung() { return aufregung; },
     get traegt() { return traegt; }, get ziel() { return ziel; }, get kopf() { return kopf; },
+    /** Energy level 0 (träge) … 1 (munter). */
+    set energie(e) { setzeEnergie(e); }, get energie() { return energie; },
   };
 }

@@ -113,4 +113,6 @@ input { accent-color: #26334a; width: 17px; height: 17px; }
   @media (prefers-reduced-motion: reduce) { .ia-quer-icon { animation: none; } }
 }
 @keyframes ia-drehen { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-@media (max-height: 420px) { .ia-laune > span:first-child { display: none; } .ia-oben { font-size: 12px; } }
+.ia-energie { display: flex; align-items: center; gap: 6px; color: #6b6257; font-size: 11px; }
+.ia-energie input { width: 80px; accent-color: #bf452c; }
+@media (max-height: 420px) { .ia-laune > span:first-child { display: none; } .ia-oben { font-size: 12px; } .ia-energie input { width: 64px; } }

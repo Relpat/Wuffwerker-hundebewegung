@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulation } from '../src/animation/simulation.js';
 import { wende } from '../src/animation/wende.js';
-import { verhalten, kopfSenken, maulPunkt } from '../src/animation/verhalten.js';
+import { verhalten, kopfSenken, maulPunkt, nachEnergie } from '../src/animation/verhalten.js';
 import { ball, BALL } from '../src/animation/ball.js';
 import { pruefeGelenke } from '../src/skeleton/gelenke.js';
 import { JOINTS } from '../src/skeleton/stand.js';
@@ -42,9 +42,10 @@ test('Kopf senken: mouth reaches the ball on the floor, paws stay, joints within
 });
 
 /** One Lenny with brain and ball, like the page (world coordinates). */
-function welt(seed) {
+function welt(seed, energie = .5) {
   const sim = simulation({ antrieb: 'kraft' }), wd = wende(sim), feld = [-450, 2550];
   const hirn = verhalten(sim, wd, { feld, zufall: zufallVon(seed) });
+  hirn.energie = energie;
   const b = ball({ x: 1600, feld: [-50, 2150], boden: BODEN });
   let p = sim.schritt(0), bild = wd.schritt(p, 0), out = hirn.schritt(bild, 0);
   const maul = () => {
@@ -105,4 +106,39 @@ test('Verhalten: only a keen Lenny fetches; he takes the ball at his mouth and b
     assert.ok(Math.abs(w.b.x - werfer) < 400, `Ball beim Werfer: ${w.b.x.toFixed(0)} / ${werfer.toFixed(0)}`);
     assert.equal(w.sim.haltung, 'sitz');
   }
+});
+
+/** Wave, throw away from where he looks, run until he waits again (s). */
+function holen(w) {
+  for (let i = 0; i < 400 && !w.hirn.animiert; i++) { w.hirn.wedeln(12); w.schritt(); }
+  w.schritt(120);
+  const werfer = w.b.x;
+  w.b.halten(w.bild.P[0] + Math.cos(w.bild.h) * 300, 150, 'hand');
+  w.b.werfen(Math.cos(w.bild.h) * 2200, -1800);
+  w.hirn.geworfen(w.b.ruhe(), werfer);
+  let t = 0;
+  for (; t < 60 && w.hirn.zustand !== 'warten'; t += DT) w.schritt();
+  return t;
+}
+
+test('Energie: a lively Lenny fetches faster than a sluggish one, and turns faster', () => {
+  assert.ok(nachEnergie(1).drehTempo > nachEnergie(0).drehTempo && nachEnergie(1).schwung > nachEnergie(0).schwung);
+  for (const seed of [4, 5]) {
+    const traege = welt(seed, 0), munter = welt(seed, 1);
+    traege.schritt(20 * 120); munter.schritt(20 * 120);
+    const t0 = holen(traege), t1 = holen(munter);
+    assert.ok(t0 < 60 && t1 < 60, `beide bringen zurück (${t0.toFixed(1)} / ${t1.toFixed(1)} s)`);
+    assert.ok(t1 < t0, `munter schneller: ${t1.toFixed(1)} s < ${t0.toFixed(1)} s`);
+    for (const w of [traege, munter]) assert.ok(Math.abs(w.log.find(l => 'nehmen' in l).nehmen) < 60);
+  }
+});
+
+test('Wende: a faster turn (drehTempo) keeps the joints within their limits', () => {
+  const sim = simulation({ antrieb: 'kraft' }), wd = wende(sim);
+  wd.drehTempo = 1;
+  let p = sim.schritt(0); wd.schritt(p, 0); wd.umdrehen();
+  let t = 0, fehler = 0;
+  for (; t < 10 && !(wd.phase === 'gerade' && t > 1); t += DT) { p = sim.schritt(DT); wd.schritt(p, DT); fehler += pruefeGelenke(p.joints).length; }
+  assert.equal(fehler, 0);
+  assert.ok(t < 3.5, `Wende in ${t.toFixed(1)} s`);
 });
