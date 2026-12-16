@@ -1097,6 +1097,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   }
 
   return { befehl, schritt, get befohlen() { return befohlen; },
+    /** Tail expression ('auto' = by gait, or a name of tail.js EXPRESSIONS);
+     * the spring layer lets the tail swing over. */
+    set rute(x) { ruteAusdruck = x; }, get rute() { return ruteAusdruck; },
     /** Kraft-Rumpf (null with antrieb 'kinematisch'): state and paw forces. */
     get kraft() { return R; },
     /** Speed control: `tempo(gang, m/s)` per gait; `automatik(an)` + `fahrt(m/s)`

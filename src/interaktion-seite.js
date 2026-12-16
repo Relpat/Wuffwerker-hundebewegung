@@ -1,0 +1,228 @@
+/** Interaction (Patrick 16.12.2026): a meadow in landscape format, Lenny a
+ * bit smaller, a ball to pick up and throw (touch or mouse). Lenny wanders on
+ * his own (verhalten.js); waved in front of his face, the ball makes him keen,
+ * then he fetches it.
+ *
+ * Same drawing as the simulation page (2D Lenny, 3D during a turn), but the
+ * camera stands still: the whole field is in view. */
+import { simulation, PX_PRO_M } from './animation/simulation.js';
+import { JOINTS } from './skeleton/stand.js';
+import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
+import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
+import { wende, WENDE, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
+import { layers3d, zeichne3d } from './3d/render3d.js';
+import { pose3d } from './3d/skeleton3d.js';
+import { verhalten, kopfSenken, maulPunkt } from './animation/verhalten.js';
+import { ball as neuerBall, BALL } from './animation/ball.js';
+import './style.css';
+
+const $ = s => document.querySelector(s);
+// Field about 5 m wide (3000 px), Lenny about a sixth of it.
+const BREITE = 3000, VIEW = [0, -520, BREITE, 1300];
+const BODEN = JOINTS.hindPaw[1];
+// The simulation starts with the withers at X = 550: shift the world so he
+// starts left of the middle.
+const VERSATZ = 450;
+// The ball bounces off the bushes at the sides; Lenny keeps further in
+// (a turn swings him some 300 px past where he stops).
+const BALL_FELD = [400, BREITE - 400];
+const SIN_P = Math.sin(WENDE.pitch * Math.PI / 180), DEG = 180 / Math.PI;
+/** Screen height of a point at depth Z in the floor plane (far lane = 0). */
+const tiefe = Z => SIN_P * (SPUR / 2 - Z);
+const STATUS = {
+  bummeln: 'läuft herum', schnuppern: 'schnuppert', liegen: 'ruht sich aus', stehen: 'schaut sich um',
+  neugierig: 'schaut neugierig', bereit: 'will spielen!', jagen: 'rennt dem Ball nach', aufnehmen: 'nimmt den Ball',
+  bringen: 'bringt den Ball', ablegen: 'legt den Ball ab', warten: 'wartet auf den nächsten Wurf',
+};
+
+const sim = simulation({ start: 'stand', antrieb: 'kraft' });
+const wd = wende(sim);
+const hirn = verhalten(sim, wd, { feld: [-VERSATZ, BREITE - VERSATZ] });
+let pose = sim.schritt(0), bild = wd.schritt(pose, 0), out = hirn.schritt(bild, 0);
+// The ball lies on the near lane, right of Lenny.
+let ballZ = -SPUR / 2;
+const ball = neuerBall({ x: 2050, feld: BALL_FELD, boden: BODEN + tiefe(ballZ) });
+let hand = null; // { id, proben: [[t, x, y]] }
+let wurf = null; // where the hand let go (screen x)
+let tween = null; // ball into the mouth: { x, y, t }
+
+/** The pose as drawn: head lowered (sniffing, picking up). */
+const gezeichnet = () => kopfSenken(pose, out.kopf, { zittern: out.zittern });
+
+/** Mouth on screen (view coordinates). */
+function maul() {
+  if (bild.d3 > .5) {
+    const sk = pose3d(bild.pose3, bild.dreh), n = sk.pos.nose, c = sk.pos.chin;
+    const W = zuWelt([n[0] * .55 + c[0] * .45, n[1] * .55 + c[1] * .45, n[2] * .55 + c[2] * .45], bild.w, bild.P, bild.h);
+    return [W[0] + VERSATZ, W[1] + tiefe(W[2])];
+  }
+  const m = maulPunkt(gezeichnet().joints), W = zuWelt([m.x, m.y, 0], bild.w, bild.P, bild.h);
+  return [W[0] + VERSATZ, W[1] + tiefe(W[2])];
+}
+
+// ---- drawing ----------------------------------------------------------------
+const zufall = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+function busch(x, y, s, i) {
+  let r = '';
+  for (let k = 0; k < 5; k++) r += `<circle cx="${(x + (k - 2) * 38 * s + zufall(i, k) * 20).toFixed(1)}" cy="${(y - 40 * s - zufall(i, k + 5) * 50 * s).toFixed(1)}" r="${(55 + zufall(i, k + 9) * 25) * s}" fill="${k % 2 ? '#C8D2A6' : '#BCC796'}"/>`;
+  return r;
+}
+/** Static background, built once. */
+const HINTERGRUND = (() => {
+  const [vx, vy, vw, vh] = VIEW, hor = BODEN - 70;
+  let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/>`;
+  // far trees and a hedge line
+  for (let i = 0; i < 8; i++) {
+    const x = 150 + i * 400 + zufall(i, 1) * 120, h = 360 + zufall(i, 2) * 160, k = 95 + zufall(i, 3) * 40;
+    s += `<path d="M${x - 10} ${hor} L${x - 5} ${hor - h + k} L${x + 6} ${hor - h + k} L${x + 11} ${hor} Z" fill="#CDBB9E"/>`;
+    for (let j = 0; j < 5; j++) s += `<circle cx="${(x + Math.cos(j * 1.3 + i) * k * .5).toFixed(1)}" cy="${(hor - h + k * .5 + Math.sin(j * 1.3 + i) * k * .35).toFixed(1)}" r="${(k * (.45 + zufall(i, 4 + j) * .2)).toFixed(1)}" fill="${j % 2 ? '#DCE3C2' : '#D3DBB6'}"/>`;
+  }
+  s += `<rect x="${vx}" y="${hor - 40}" width="${vw}" height="60" rx="30" fill="#DCE3C2"/>`;
+  s += `<rect x="${vx}" y="${hor}" width="${vw}" height="${vy + vh - hor}" fill="#EAE3CC"/>`;
+  s += `<rect x="${vx}" y="${BODEN - 4}" width="${vw}" height="${vy + vh - BODEN + 4}" fill="#E4DCC2"/>`;
+  // grass tufts fixed in the field
+  for (let i = 0; i < 60; i++) {
+    const x = zufall(i, 7) * vw, y = hor + 20 + zufall(i, 8) * (vy + vh - hor - 30);
+    s += `<path d="M${x.toFixed(0)} ${y.toFixed(0)} l6 -16 l4 14 l5 -12 l3 14 Z" fill="#CFC9A6" opacity=".8"/>`;
+  }
+  // bushes at both ends: the ball bounces off them
+  s += busch(BALL_FELD[0] - 150, BODEN + 30, 1.6, 1) + busch(BALL_FELD[1] + 150, BODEN + 30, 1.6, 2);
+  return s;
+})();
+
+function ballSvg(x, y, schatten) {
+  const g = ball.boden;
+  const h = Math.max(0, g - ball.r - y), a = Math.max(.15, .5 - h / 1200), rx = ball.r * (1.1 - Math.min(.5, h / 1500));
+  let s = schatten ? `<ellipse cx="${x.toFixed(1)}" cy="${(g - 2).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * .3).toFixed(1)}" fill="#26334a" opacity="${a.toFixed(2)}"/>` : '';
+  const r = ball.r;
+  s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="${r}" fill="#D8E04A"/><path d="M${-r * .9} ${-r * .35} Q0 ${r * .25} ${r * .9} ${-r * .35}" stroke="#F6F7E6" stroke-width="4" fill="none"/><path d="M${-r * .9} ${r * .55} Q0 ${-r * .1} ${r * .9} ${r * .55}" stroke="#F6F7E6" stroke-width="4" fill="none" opacity=".7"/></g>`;
+  return s;
+}
+
+function lennySvg() {
+  const w = pose.welt, b = bild, X = (b.P[0] + VERSATZ).toFixed(1), dy = tiefe(b.P[1]).toFixed(1);
+  const lage = b.gespiegelt ? `translate(${X} ${dy}) scale(-1 1) translate(${-b.w[0]} 0)` : `translate(${(b.P[0] + VERSATZ - b.w[0]).toFixed(1)} ${dy})`;
+  const p = gezeichnet(), p2 = b.gespiegelt ? seitenTausch(p) : p;
+  // head down = profile (looks at the floor), keen = looks at the person
+  const blick = Math.max(w.blick, Math.min(1, out.kopf * 2));
+  let s = '';
+  if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia' }) + '</g>';
+  if (b.d3 > 0) {
+    const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: WENDE.pitch, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
+    const pr = r.cam.project(b.w[0], b.w[1], 0);
+    const tx = b.P[0] + VERSATZ - pr.x, ty = b.w[1] + tiefe(b.P[1]) - pr.y;
+    s += `<g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)})"${b.d3 < 1 ? ` opacity="${b.d3.toFixed(2)}"` : ''}>` + zeichne3d(r, { farben: LENNY_FARBEN }) + '</g>';
+  }
+  return s;
+}
+
+function zeichne() {
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" preserveAspectRatio="xMidYMid slice"><style>${lennyBewegung}</style>${HINTERGRUND}`;
+  const imMaul = ball.zustand === 'maul', hinten = !imMaul && !hand && ballZ > bild.P[1];
+  if (hinten) svg += ballSvg(ball.x, ball.y, true);
+  svg += lennySvg();
+  if (!hinten) svg += ballSvg(ball.x, ball.y, !imMaul);
+  $('#ia-stage').innerHTML = svg + '</svg>';
+  $('#ia-status').textContent = STATUS[out.zustand] || out.zustand;
+  $('#ia-laune').style.width = `${Math.round((out.animiert ? 1 : out.aufregung) * 100)}%`;
+  $('#ia-laune').classList.toggle('voll', out.animiert);
+}
+
+// ---- input --------------------------------------------------------------------
+const stage = $('#ia-stage');
+/** Pointer → view coordinates. */
+function punkt(e) {
+  const svg = stage.querySelector('svg'), m = svg.getScreenCTM().inverse();
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+  return [p.x, p.y];
+}
+stage.addEventListener('pointerdown', e => {
+  const [x, y] = punkt(e);
+  // generous grab radius: a finger is big compared with the ball
+  if (Math.hypot(x - ball.x, y - ball.y) > 140) return;
+  e.preventDefault();
+  stage.setPointerCapture(e.pointerId);
+  // also out of his mouth: he lets go and waits for the next throw
+  hirn.genommen();
+  tween = null;
+  hand = { id: e.pointerId, proben: [[performance.now(), x, y]] };
+  ball.halten(x, y, 'hand');
+  $('#ia-tipp').classList.add('weg');
+});
+stage.addEventListener('pointermove', e => {
+  if (!hand || e.pointerId !== hand.id) return;
+  const [x, y0] = punkt(e), y = Math.min(y0, ball.boden - ball.r);
+  const dx = x - ball.x, dy = y - ball.y;
+  ball.halten(x, y, 'hand');
+  const t = performance.now();
+  hand.proben.push([t, x, y]);
+  while (hand.proben.length > 2 && t - hand.proben[0][0] > 120) hand.proben.shift();
+  // waving in front of his face
+  const [mx, my] = kopfPunkt();
+  if (Math.hypot(x - mx, y - my) < 300) hirn.wedeln(Math.hypot(dx, dy));
+});
+function loslassen(e) {
+  if (!hand || e.pointerId !== hand.id) return;
+  const p = hand.proben, a = p[0], z = p[p.length - 1], dt = (z[0] - a[0]) / 1000;
+  let vx = 0, vy = 0;
+  if (dt > .01 && performance.now() - z[0] < 80) { vx = (z[1] - a[1]) / dt; vy = (z[2] - a[2]) / dt; }
+  hand = null;
+  wurf = ball.x;
+  // the lane: the one Lenny will be on when he gets there (a turn changes lanes)
+  const vorn = Math.cos(bild.h) >= 0 ? 1 : -1;
+  if (Math.hypot(vx, vy) > 350) ball.werfen(vx, vy); else ball.loslassen();
+  const rest = ball.ruhe();
+  const hinter = vorn * (rest - maul()[0]) < 0;
+  ballZ = hirn.animiert ? (hinter ? -wd.spur : wd.spur) : ballZ;
+  ball.boden = BODEN + tiefe(ballZ);
+  hirn.geworfen(ball.ruhe() - VERSATZ, wurf - VERSATZ);
+}
+stage.addEventListener('pointerup', loslassen);
+stage.addEventListener('pointercancel', loslassen);
+
+/** His face (eyes/muzzle) on screen, for the waving. */
+function kopfPunkt() {
+  const J = gezeichnet().joints, q = { x: (J.occiput.x + J.nose.x) / 2, y: (J.occiput.y + J.nose.y) / 2 };
+  if (bild.d3 > .5) return maul();
+  const W = zuWelt([q.x, q.y, 0], bild.w, bild.P, bild.h);
+  return [W[0] + VERSATZ, W[1] + tiefe(W[2])];
+}
+
+// ---- loop ---------------------------------------------------------------------
+let letzte = 0, offen = 0;
+const SCHRITT = 1 / 120;
+function takt(jetzt) {
+  const dt = letzte ? Math.min((jetzt - letzte) / 1000, .05) : 0;
+  letzte = jetzt;
+  offen += dt;
+  while (offen >= SCHRITT) {
+    pose = sim.schritt(SCHRITT); bild = wd.schritt(pose, SCHRITT);
+    if (!hand) ball.schritt(SCHRITT);
+    const liegt = ball.zustand === 'liegt';
+    out = hirn.schritt(bild, SCHRITT, {
+      ballLiegt: liegt, ballX: ball.amBoden ? ball.x - VERSATZ : null,
+      hand: hand ? { x: ball.x - VERSATZ, y: ball.y } : null,
+    });
+    if (out.ereignis === 'nehmen') tween = { x: ball.x, y: ball.y, t: 0 };
+    if (out.traegt && !hand) {
+      const [mx, my] = maul();
+      if (tween) {
+        tween.t += SCHRITT;
+        const k = Math.min(1, tween.t / .2), e = k * k * (3 - 2 * k);
+        ball.halten(tween.x + (mx - tween.x) * e, tween.y + (my - tween.y) * e, 'maul');
+        if (k >= 1) tween = null;
+      } else ball.halten(mx, my, 'maul');
+    }
+    if (out.ereignis === 'ablegen' && !hand) {
+      ballZ = bild.P[1]; ball.boden = BODEN + tiefe(ballZ);
+      ball.loslassen();
+    }
+    offen -= SCHRITT;
+  }
+  zeichne();
+  requestAnimationFrame(takt);
+}
+// ?debug: handles for automated checks (recordings, tests in the browser)
+if (new URLSearchParams(location.search).has('debug')) window.ia = { ball, hirn, sim, wd, maul, kopfPunkt, get bild() { return bild; } };
+zeichne();
+requestAnimationFrame(takt);
