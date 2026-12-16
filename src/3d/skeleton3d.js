@@ -14,6 +14,11 @@
  *   abspreizen    { vornNah, vornFern, hintenNah, hintenFern }: leg lifted
  *                 outwards about the body's long axis (deg, + = away from
  *                 the midline). Near legs are the dog's right legs.
+ *   ziele         { hindNear, frontNear, hindFar, frontFar: { ziel: [x, y, z], w } }:
+ *                 the whole leg swings about its top joint (shoulder blade,
+ *                 hip) so the paw points at `ziel`, by the share w (0–1).
+ *                 Used by the turn (wende.js): a standing paw stays on its
+ *                 spot while the body turns above it.
  *
  * Result: joint positions [x, y, z] and, per bone "a>b", a rigid transform
  * from the bind pose (rotation matrix R, posed start pa, bind start ba), so
@@ -116,7 +121,7 @@ function upAxis(sk, from, to) {
 /** Full 3D pose: lifted 2D pose plus the sideways rotations. */
 export function pose3d(pose, dreh = {}) {
   const sk = lift(pose);
-  const { seitbiegen = 0, kopfDrehen = 0, kopfNeigen = 0, rute = 0, abspreizen = {} } = dreh;
+  const { seitbiegen = 0, kopfDrehen = 0, kopfNeigen = 0, rute = 0, abspreizen = {}, ziele = null } = dreh;
   // legs outwards about the body's long axis (distal first)
   for (const [key, part, side, [a, b]] of [
     ['vornNah', 'front', 'near', ['thorax', 'withers']], ['vornFern', 'front', 'far', ['thorax', 'withers']],
@@ -153,7 +158,25 @@ export function pose3d(pose, dreh = {}) {
     // the rear moves backwards, so "towards +z" for its tip means bending left
     turn(sk, p, upAxis(sk, p, q), rad(seitbiegen) * share, rear.slice(rear.indexOf(q)));
   }
+  if (ziele) for (const [bein, z] of Object.entries(ziele)) zielBein(sk, bein, z);
   return sk;
+}
+
+/** Sim leg id → [part, side] of the 3D leg. */
+export const BEIN3 = Object.freeze({ hindNear: ['hind', 'near'], frontNear: ['front', 'near'], hindFar: ['hind', 'far'], frontFar: ['front', 'far'] });
+/** Paw joint of a sim leg id. */
+export const pfoteVon = bein => { const [part, side] = BEIN3[bein]; return legJoints(part, side)[part === 'front' ? 4 : 3]; };
+
+/** Swings a whole leg about its top joint so its paw points at `ziel`
+ * (share w). The leg keeps its shape and length. */
+function zielBein(sk, bein, { ziel, w = 1 }) {
+  if (!ziel || !w || !BEIN3[bein]) return;
+  const [part, side] = BEIN3[bein], js = legJoints(part, side);
+  const top = sk.pos[js[0]], v1 = sub(sk.pos[pfoteVon(bein)], top), v2 = sub(ziel, top);
+  const ax = cross(v1, v2), s = Math.hypot(...ax);
+  if (s < 1e-9) return;
+  const t = Math.atan2(s, v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) * w;
+  turn(sk, js[0], ax, t, js.slice(1));
 }
 
 /** Bone transform of a point given in bind coordinates. */

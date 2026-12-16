@@ -8,11 +8,17 @@ import { poseSvg } from '../scripts/svg.mjs';
 import { aufnahme } from './poses/momente.js';
 import { speichereMoment } from './momente-speicher.js';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
+import { wende, WENDE, SPUR, seitenTausch } from './animation/wende.js';
+import { layers3d, zeichne3d } from './3d/render3d.js';
 import './style.css';
 
 const $ = s => document.querySelector(s);
-const VIEW = [180, 90, 700, 410];
+// 40 px taller than before: after a turn Lenny walks back on the near lane
+const VIEW = [180, 90, 700, 450];
 const BODEN = 471, ABSTAND = 70, MAX_SPUREN = 24;
+const SIN_P = Math.sin(WENDE.pitch * Math.PI / 180), DEG = 180 / Math.PI;
+/** Height on screen of a point at depth Z in the floor plane (far lane = 0). */
+const tiefe = Z => SIN_P * (SPUR / 2 - Z);
 const NAME = { stand: 'Stehen', walk: 'Gehen', trot: 'Trab', run: 'Laufen', gallop: 'Galopp', pace: 'Passgang', sitz: 'Sitz', platz: 'Platz', pfote: 'Pfote' };
 const POSE = new Set(['sitz', 'platz', 'pfote']);
 const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -23,15 +29,27 @@ const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the exact pose in the Posen-Generator.
 const neueSim = () => { const antrieb = $('#sim-kraft').checked ? 'kraft' : 'kinematisch'; return aufnahme(simulation({ start: 'stand', antrieb }), antrieb); };
 let sim = neueSim();
+// Turn round (wende.js, Patrick 16.12.2026): lays the simulation's path into
+// the floor plane; during a turn Lenny is drawn with the 3D rig.
+let wd = wende(sim);
 let pose = sim.schritt(0), pausiert = false, spuren = [];
+let bild = wd.schritt(pose, 0);
 // Camera: follows the withers in the world. A pose that moves its frame
-// (sit → down walks forward) then does not make the picture jump.
-const kameraZiel = p => p.welt.x + p.joints.withers.x - JOINTS.withers[0];
-let kamera = kameraZiel(pose);
+// (sit → down walks forward) then does not make the picture jump. Walking to
+// the left, the withers sit a little right of the middle (room ahead).
+const MITTE = VIEW[0] + VIEW[2] / 2;
+const kameraZiel = b => b.P[0] - (MITTE + (JOINTS.withers[0] - MITTE) * Math.cos(b.h));
+let kamera = kameraZiel(bild);
 const vorher = {};
 
 /** What the dog is doing right now, in words. */
 function status(w) {
+  // short: on a phone the status shares one line with the panel title
+  if (wd.dreht) return 'dreht sich um';
+  if (wd.phase === 'anhalten') return 'hält an';
+  return statusGang(w);
+}
+function statusGang(w) {
   if (w.haltung && w.haltung !== 'stand') return NAME[w.haltung];
   if (w.haltung === null && !w.mix?.walk && !w.tempo && w.anteil === 0 && Object.keys(w.mix).length === 0) return `wechselt → ${NAME[w.befohlen]}`;
   if (POSE.has(w.befohlen) && w.tempo > 0) return `bremst · gleich ${NAME[w.befohlen]}`;
@@ -87,31 +105,48 @@ function allee(weltX) {
 
 function spurenSvg(weltX) {
   if (!$('#sim-spuren').checked) return '';
-  return spuren.map(p => `<ellipse cx="${(p.x - weltX).toFixed(1)}" cy="${p.fern ? BODEN - 3 : BODEN + 4}" rx="11" ry="3" fill="${p.fern ? '#CDB79A' : '#A2845F'}"${p.weg ? ' opacity=".55"' : ''}/>`).join('');
+  return spuren.map(p => `<ellipse cx="${(p.x - weltX).toFixed(1)}" cy="${(BODEN + .5 + tiefe(p.z)).toFixed(1)}" rx="11" ry="3" fill="${p.fern ? '#CDB79A' : '#A2845F'}"${p.weg ? ' opacity=".55"' : ''}/>`).join('');
 }
 
 function zeichne() {
-  const w = pose.welt, versatz = (w.x - kamera).toFixed(1);
+  const w = pose.welt, b = bild, X = (b.P[0] - kamera).toFixed(1), dy = tiefe(b.P[1]).toFixed(1);
+  // 2D picture: shifted to the lane; walking to the left mirrored, with the
+  // dog's left legs in front (like the 3D picture after half a turn)
+  const lage = b.gespiegelt ? `translate(${X} ${dy}) scale(-1 1) translate(${-b.w[0]} 0)` : `translate(${(b.P[0] - kamera - b.w[0]).toFixed(1)} ${dy})`;
+  const p2 = b.gespiegelt ? seitenTausch(pose) : pose;
   let svg;
   if ($('#sim-skelett').checked) {
-    svg = poseSvg(pose, { view: VIEW, skin: true });
-    svg = svg.replace(/(<svg[^>]*>)([\s\S]*)<\/svg>$/, (m, kopf, rest) => `${kopf}<g transform="translate(${versatz} 0)">${rest}</g>${spurenSvg(kamera)}</svg>`);
+    svg = poseSvg(p2, { view: VIEW, skin: true });
+    svg = svg.replace(/(<svg[^>]*>)([\s\S]*)<\/svg>$/, (m, kopf, rest) => `${kopf}<g transform="${lage}">${rest}</g>${spurenSvg(kamera)}</svg>`);
   } else {
     svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}"><style>${lennyBewegung}</style>`
-      + boden(kamera) + spurenSvg(kamera) + `<g transform="translate(${versatz} 0)">` + lennyGroup(pose, { kopf: a => lennyKopf({ ...a, blick: w.blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'sim' }) + '</g></svg>';
+      + boden(kamera) + spurenSvg(kamera);
+    if (b.d3 < 1) svg += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, blick: w.blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'sim' }) + '</g>';
+    if (b.d3 > 0) svg += lenny3d(b);
+    svg += '</svg>';
   }
   $('#sim-stage').innerHTML = svg.replace(/<\/svg>$/, kraefteSvg() + '</svg>');
   $('#sim-status').textContent = status(w);
   $('#sim-fahrt-wert').textContent = mps(sim.tempoIst());
-  for (const b of document.querySelectorAll('[data-befehl]')) b.setAttribute('aria-pressed', String(b.dataset.befehl === w.befohlen));
+  for (const k of document.querySelectorAll('[data-befehl]')) k.setAttribute('aria-pressed', String(k.dataset.befehl === w.befohlen));
+  $('#sim-hinundher').setAttribute('aria-pressed', String(wd.hin));
+}
+
+/** Lenny during a turn: the 3D rig seen at the heading, placed so its withers
+ * sit where the path is. Fades in and out over the 2D picture. */
+function lenny3d(b) {
+  const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: WENDE.pitch, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
+  const pr = r.cam.project(b.w[0], b.w[1], 0);
+  const tx = b.P[0] - kamera - pr.x, ty = b.w[1] + tiefe(b.P[1]) - pr.y;
+  return `<g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)})"${b.d3 < 1 ? ` opacity="${b.d3.toFixed(2)}"` : ''}>` + zeichne3d(r, { farben: LENNY_FARBEN }) + '</g>';
 }
 
 /** Ground forces of the standing paws as arrows (body weight = 130 px). */
 function kraefteSvg() {
-  if (!$('#sim-kraefte').checked || !sim.kraft) return '';
-  const S = 130 / G_PX;
+  if (!$('#sim-kraefte').checked || !sim.kraft || bild.d3 > 0) return '';
+  const S = 130 / G_PX, c = Math.cos(bild.h), dy = tiefe(bild.P[1]);
   return sim.kraft.kraefte.filter(f => f.fy).map(f => {
-    const x = f.paw.x - kamera, y = f.paw.y, x2 = x + f.fxGes * S, y2 = y + f.fy * S;
+    const x = bild.P[0] + c * (f.paw.x - bild.s) - kamera, y = f.paw.y + dy, x2 = x + c * f.fxGes * S, y2 = y + f.fy * S;
     const farbe = f.id.endsWith('Far') ? '#7FA8C9' : '#2F6E9E';
     const a = Math.atan2(y2 - y, x2 - x), sp = (w, l) => `${(x2 - l * Math.cos(a + w)).toFixed(1)},${(y2 - l * Math.sin(a + w)).toFixed(1)}`;
     return `<line x1="${x.toFixed(1)}" y1="${y}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${farbe}" stroke-width="4" stroke-linecap="round"/><polygon points="${x2.toFixed(1)},${y2.toFixed(1)} ${sp(.45, 12)} ${sp(-.45, 12)}" fill="${farbe}"/>`;
@@ -120,13 +155,14 @@ function kraefteSvg() {
 
 function merkeSpuren() {
   for (const b of BEINE) {
-    const f = pose.welt.pfoten[b];
-    // a new print where a paw has just been set down
-    if (f.steht && vorher[b] === false) spuren.push({ x: f.x, fern: b.endsWith('Far') });
+    const f = bild.pfoten[b];
+    // a new print where a paw has just been set down (floor plane: X, depth Z);
+    // light = the side away from the viewer
+    if (f.steht && vorher[b] === false) spuren.push({ x: f.W[0], z: f.W[2], fern: f.W[2] > bild.P[1] });
     vorher[b] = f.steht;
   }
-  const links = kamera + VIEW[0] - 40;
-  spuren = spuren.filter(p => p.x > links).slice(-MAX_SPUREN);
+  const links = kamera + VIEW[0] - 40, rechts = kamera + VIEW[0] + VIEW[2] + 40;
+  spuren = spuren.filter(p => p.x > links && p.x < rechts).slice(-MAX_SPUREN);
 }
 
 let letzte = 0, offen = 0;
@@ -141,8 +177,8 @@ function takt(jetzt) {
     // smoothing off, Patrick 15.12.2026: "fliegt weg")
     offen += dt * faktor;
     while (offen >= SCHRITT) {
-      pose = sim.schritt(SCHRITT); merkeSpuren(); offen -= SCHRITT;
-      kamera = kameraZiel(pose);
+      pose = sim.schritt(SCHRITT); bild = wd.schritt(pose, SCHRITT); merkeSpuren(); offen -= SCHRITT;
+      kamera = kameraZiel(bild);
     }
     zeichne();
   }
@@ -189,9 +225,21 @@ auto.addEventListener('change', () => {
 for (const b of document.querySelectorAll('[data-befehl]')) b.addEventListener('click', () => {
   // a button is a direct command: the automatic gait choice steps back
   if (auto.checked) { auto.checked = false; sim.automatik(false); }
-  sim.befehl(b.dataset.befehl);
+  wd.hinUndHer(false);
+  wd.befehl(b.dataset.befehl);
   regler();
   if (pausiert) { pausiert = false; $('#sim-pause').textContent = 'Pause'; }
+});
+// Turn round, and „hin und her“: walk, stop, turn, walk back … (Patrick 16.12.2026)
+const weiterLaufen = () => { if (pausiert) { pausiert = false; $('#sim-pause').textContent = 'Pause'; } };
+$('#sim-umdrehen').addEventListener('click', () => {
+  if (auto.checked) { auto.checked = false; sim.automatik(false); }
+  wd.umdrehen(); regler(); weiterLaufen();
+});
+$('#sim-hinundher').addEventListener('click', () => {
+  if (auto.checked) { auto.checked = false; sim.automatik(false); }
+  const gang = GAENGE.includes(sim.befohlen) ? sim.befohlen : 'walk';
+  wd.hinUndHer(!wd.hin, gang); regler(); weiterLaufen();
 });
 $('#sim-pause').addEventListener('click', () => {
   pausiert = !pausiert;
@@ -220,10 +268,10 @@ for (const id of ['#sim-spuren', '#sim-skelett', '#sim-kraefte']) $(id).addEvent
 // switching the drive starts a new dog with the same command and speed
 $('#sim-kraft').addEventListener('change', () => {
   const befohlen = sim.befohlen, tempi = Object.fromEntries(Object.keys(TEMPO).map(g => [g, sim.tempoVon(g)]));
-  sim = neueSim();
+  sim = neueSim(); wd = wende(sim);
   for (const [g, v] of Object.entries(tempi)) sim.tempo(g, v);
   if (auto.checked) { sim.automatik(true); sim.fahrt(Number(fahrt.value)); } else if (befohlen !== 'stand') sim.befehl(befohlen);
-  spuren = []; pose = sim.schritt(0); kamera = kameraZiel(pose);
+  spuren = []; pose = sim.schritt(0); bild = wd.schritt(pose, 0); kamera = kameraZiel(bild);
   $('#sim-kraefte').disabled = !sim.kraft;
   zeichne();
 });
