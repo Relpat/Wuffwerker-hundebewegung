@@ -92,3 +92,7 @@ Alle Posen im Wuffwerk-Stil: lockiges Fell ohne Konturen, ferne Beine dunkler, T
 ## Stufe G4 – Posen-Generator im Browser
 
 Seite `posen.html` (GitHub Pages: …/Wuffwerker-hundebewegung/posen.html): Pose wählen, Regler für Rumpf, Kopf, Rute und Mimik, Fell hell oder dunkel, Skelett zeigen, Übergang abspielen, SVG herunterladen und Werte kopieren. Der Kopf ist der Baukasten-Kopf von wuffwerker.de (`node scripts/sync-baukasten.mjs ../wuffwerk` übernimmt ihn nach `src/vendor/baukasten/`). Kein PixiJS, reines SVG.
+
+## Momente aus der Simulation
+
+Auf `simulation.html` hält „Moment festhalten“ das aktuelle Bild fest. Gespeichert wird ein Rezept (Antrieb, jeder Knopfdruck mit seinem Schritt, Schritt des Bildes), keine Gelenkwerte; die Simulation rechnet in festen 1/120-s-Schritten ohne Zufall und liefert beim Nachrechnen genau dieselbe Pose (`src/poses/momente.js`). Im Posen-Generator erscheinen die Momente unter „Aus der Bewegung“, mit Regler „Zeitpunkt“ (±0,5 s). Eigene Momente liegen im Browser (localStorage); „Werte kopieren“ gibt das Rezept aus. Feste Momente für die Website stehen in `MOMENTE` und gehen mit `node scripts/export-baukasten.mjs ../wuffwerk` als Standbild (ohne Atmen und Rute) in den Baukasten. Weil sie beim Export neu gerechnet werden, folgen sie jeder Verbesserung der Simulation; `tests/momente.test.js` prüft, dass sie noch zeigen, was ihr Text sagt.

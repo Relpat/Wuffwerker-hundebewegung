@@ -5,6 +5,8 @@ import { G as G_PX } from './animation/kraftrumpf.js';
 import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
 import { poseSvg } from '../scripts/svg.mjs';
+import { aufnahme } from './poses/momente.js';
+import { speichereMoment } from './momente-speicher.js';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import './style.css';
 
@@ -17,7 +19,9 @@ const reduziert = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Kraft-Rumpf (Patrick 15.12.2026): the trunk is moved only by the pushes
 // of the paws; the switch compares it with the older drawn trunk motion.
-const neueSim = () => simulation({ start: 'stand', antrieb: $('#sim-kraft').checked ? 'kraft' : 'kinematisch' });
+// Every call is recorded (momente.js), so „Moment festhalten“ can replay
+// the exact pose in the Posen-Generator.
+const neueSim = () => { const antrieb = $('#sim-kraft').checked ? 'kraft' : 'kinematisch'; return aufnahme(simulation({ start: 'stand', antrieb }), antrieb); };
 let sim = neueSim();
 let pose = sim.schritt(0), pausiert = false, spuren = [];
 // Camera: follows the withers in the world. A pose that moves its frame
@@ -192,6 +196,25 @@ for (const b of document.querySelectorAll('[data-befehl]')) b.addEventListener('
 $('#sim-pause').addEventListener('click', () => {
   pausiert = !pausiert;
   $('#sim-pause').textContent = pausiert ? 'Weiter' : 'Pause';
+});
+// „Moment festhalten“ (Patrick 15.12.2026): pauses and keeps the picture as a
+// recipe; the Posen-Generator shows it under „Aus der Bewegung“.
+$('#sim-festhalten').addEventListener('click', async () => {
+  if (!pausiert) { pausiert = true; $('#sim-pause').textContent = 'Weiter'; }
+  const sek = sim.schritte / 120;
+  const label = `${status(pose.welt)} · ${zahl(sek, 2)} s`;
+  const rezept = sim.rezept({ label, text: `Festgehalten in der Simulation, ${mps(sim.tempoIst())}.` });
+  const id = speichereMoment(rezept);
+  const info = $('#sim-moment');
+  info.hidden = false;
+  info.querySelector('a').href = `./posen.html#moment=${id}`;
+  info.querySelector('span').textContent = `Festgehalten: ${label}.`;
+  info.querySelector('button').onclick = async () => {
+    const text = JSON.stringify(rezept);
+    try { await navigator.clipboard.writeText(text); info.querySelector('button').textContent = 'Kopiert ✓'; }
+    catch { window.prompt('Rezept zum Kopieren:', text); }
+  };
+  info.querySelector('button').textContent = 'Rezept kopieren';
 });
 for (const id of ['#sim-spuren', '#sim-skelett', '#sim-kraefte']) $(id).addEventListener('change', zeichne);
 // switching the drive starts a new dog with the same command and speed

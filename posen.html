@@ -19,20 +19,27 @@
         <div id="pg-stage" role="img" aria-label="Lenny in der gewählten Pose"></div>
         <div class="pg-schalter">
             <label for="pg-skelett"><input id="pg-skelett" type="checkbox" /> Skelett zeigen</label>
-            <label for="pg-atmen"><input id="pg-atmen" type="checkbox" checked /> Atmen</label>
-            <label for="pg-rute-an"><input id="pg-rute-an" type="checkbox" checked /> Rute</label>
+            <label for="pg-atmen" class="pg-nur-pose"><input id="pg-atmen" type="checkbox" checked /> Atmen</label>
+            <label for="pg-rute-an" class="pg-nur-pose"><input id="pg-rute-an" type="checkbox" checked /> Rute</label>
             <label for="pg-kopf-an"><input id="pg-kopf-an" type="checkbox" checked /> Blinzeln &amp; Riechen</label>
         </div>
         <div class="pg-aktionen">
-          <label for="pg-anteil">Übergang <input id="pg-anteil" type="range" min="0" max="1" step="0.01" value="1" /> <output id="pg-anteil-wert">100 %</output></label>
-          <label for="pg-energie">Energie <input id="pg-energie" type="range" min="0" max="1" step="0.05" value="0.5" /> <output id="pg-energie-wert">mittel</output></label>
-          <button type="button" id="pg-abspielen">Übergang abspielen</button>
+          <label for="pg-zeit" class="pg-nur-moment" hidden>Zeitpunkt <input id="pg-zeit" type="range" min="-60" max="60" step="1" value="0" /> <output id="pg-zeit-wert">+0,00 s</output></label>
+          <label for="pg-anteil" class="pg-nur-pose">Übergang <input id="pg-anteil" type="range" min="0" max="1" step="0.01" value="1" /> <output id="pg-anteil-wert">100 %</output></label>
+          <label for="pg-energie" class="pg-nur-pose">Energie <input id="pg-energie" type="range" min="0" max="1" step="0.05" value="0.5" /> <output id="pg-energie-wert">mittel</output></label>
+          <button type="button" id="pg-abspielen" class="pg-nur-pose">Übergang abspielen</button>
           <button type="button" id="pg-svg">SVG herunterladen</button>
           <button type="button" id="pg-kopieren">Werte kopieren</button>
         </div>
       </div>
       <div class="panel pg-regler">
         <div class="pg-presets" role="group" aria-label="Pose wählen" id="pg-presets"></div>
+        <fieldset><legend>Aus der Bewegung</legend>
+          <div class="pg-presets" role="group" aria-label="Moment aus der Simulation wählen" id="pg-momente"></div>
+          <p class="note" id="pg-momente-hinweis">Eigene Momente: in der <a href="./simulation.html">Simulation</a> „Moment festhalten“ drücken.</p>
+          <p class="note" id="pg-moment-hinweis" hidden>Ein Moment wird aus der Simulation nachgerechnet. Regler für Rumpf und Kopf gelten hier nicht; „Zeitpunkt“ wählt das Bild bis 0,5 s davor oder danach.</p>
+          <button type="button" id="pg-moment-loeschen" hidden>Diesen Moment löschen</button>
+        </fieldset>
         <fieldset><legend>Rumpf</legend><div id="pg-rumpf"></div><p class="note" id="pg-sitz-hinweis" hidden>Sitz und Pfote nutzen die abgenommene Sitz-Pose; der Rumpf ist dort fest.</p></fieldset>
         <fieldset><legend>Kopf</legend><div id="pg-kopf"></div></fieldset>
         <fieldset><legend>Ausdruck</legend>

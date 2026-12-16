@@ -2,6 +2,8 @@
  * Reines DOM + SVG, kein PixiJS. Der Kopf ist der Baukasten-Kopf von
  * wuffwerker.de (src/vendor/baukasten, scripts/sync-baukasten.mjs). */
 import { PRESETS, pose, presetSpec, ruteWedel } from './poses/presets.js';
+import { MOMENTE, nachrechnen, standbild } from './poses/momente.js';
+import { ladeMomente, loescheMoment } from './momente-speicher.js';
 import { EXPRESSIONS } from './animation/tail.js';
 import { lennyGroup, atemFuer, atemKurve, LENNY_FARBEN, DUNKEL_FARBEN } from './render/lenny.js';
 import { ablauf, dauerBei } from './poses/timing.js';
@@ -32,6 +34,10 @@ let aenderungen = {};
 let anteil = 1;
 let atem = 0;
 let rute = null; // idle tail angles (degrees) of this frame, own beat (Patrick 14.12.2026)
+// Moment out of the simulation (momente.js): the recipe, the picked step
+// offset and the recomputed poses around it (± ZEIT_FENSTER steps).
+let moment = null, versatz = 0, momentPosen = null;
+const ZEIT_FENSTER = 60;
 const ruhig = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Werte des Presets plus Änderungen, für die Regler. */
@@ -58,13 +64,19 @@ function baueRegler() {
     b.addEventListener('click', () => waehle(n));
     presets.append(b);
   }
+  baueMomente();
   $('#pg-rute').innerHTML = '<option value="">wie die Pose</option>' + Object.keys(EXPRESSIONS).map(k => `<option value="${k}">${RUTE[k] || k}</option>`).join('');
   $('#pg-mimik').innerHTML = '<option value="">wie die Pose</option>' + Object.entries(mimiken).map(([k, m]) => `<option value="${k}">${k} – ${m.text}</option>`).join('');
   $('#pg-rute').addEventListener('change', e => { setze('rute', e.target.value); });
-  $('#pg-mimik').addEventListener('change', e => { setze('darstellung', e.target.value ? { ...(presetSpec(name).darstellung || {}), mimik: e.target.value } : undefined); });
+  $('#pg-mimik').addEventListener('change', e => { setze('darstellung', e.target.value ? { ...(moment ? {} : presetSpec(name).darstellung || {}), mimik: e.target.value } : undefined); });
+  $('#pg-zeit').addEventListener('input', e => { versatz = +e.target.value; zeichne(); });
+  $('#pg-moment-loeschen').addEventListener('click', () => {
+    if (!moment?.eigen) return;
+    loescheMoment(moment.schluessel); baueMomente(); waehle('locker');
+  });
   for (const id of ['#pg-fell', '#pg-skelett', '#pg-rute-an', '#pg-kopf-an']) $(id).addEventListener('change', zeichne);
   $('#pg-anteil').addEventListener('input', e => { anteil = +e.target.value; zeichne(); });
-  $('#pg-zurueck').addEventListener('click', () => waehle(name));
+  $('#pg-zurueck').addEventListener('click', () => (moment ? waehleMoment(moment) : waehle(name)));
   $('#pg-svg').addEventListener('click', herunterladen);
   $('#pg-kopieren').addEventListener('click', kopieren);
   $('#pg-abspielen').addEventListener('click', abspielen);
@@ -73,12 +85,47 @@ function baueRegler() {
   $('#pg-energie').addEventListener('input', e => { $('#pg-energie-wert').textContent = energieText(+e.target.value); });
 }
 
+/** Buttons „Aus der Bewegung“: the curated moments, then the ones kept in
+ * this browser with „Moment festhalten“ on the simulation page. */
+function baueMomente() {
+  const box = $('#pg-momente');
+  box.innerHTML = '';
+  const knopf = (m, schluessel, eigen) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.moment = schluessel; b.textContent = m.label || schluessel;
+    b.addEventListener('click', () => waehleMoment({ ...m, schluessel, eigen }));
+    box.append(b);
+  };
+  for (const [k, m] of Object.entries(MOMENTE)) knopf(m, k, false);
+  const eigene = ladeMomente();
+  for (const m of eigene) knopf(m, m.id, true);
+  $('#pg-momente-hinweis').hidden = eigene.length > 0;
+}
+
+function waehleMoment(m) {
+  try { momentPosen = nachrechnen(m, Math.max(0, m.bei - ZEIT_FENSTER), m.bei + ZEIT_FENSTER); }
+  catch (e) { $('#pg-text').textContent = 'Moment lässt sich nicht nachrechnen: ' + e.message; return; }
+  moment = m; versatz = 0; aenderungen = {};
+  const z = $('#pg-zeit');
+  z.min = -Math.min(ZEIT_FENSTER, m.bei); z.max = ZEIT_FENSTER; z.value = 0;
+  $('#pg-rute').value = ''; $('#pg-mimik').value = '';
+  zeichne();
+}
+
+/** Pose shown now: a preset (with sliders and transition) or a moment. */
+function aktuellePose() {
+  if (!moment) return pose(name, anteil, rute ? { ...aenderungen, rute } : aenderungen);
+  const sim = momentPosen.get(moment.bei + versatz) ?? momentPosen.get(moment.bei);
+  return standbild(sim, { mimik: aenderungen.darstellung?.mimik || moment.mimik });
+}
+
 function setze(key, v) {
   if (v === undefined || v === '') delete aenderungen[key]; else aenderungen[key] = v;
   zeichne();
 }
 
 function waehle(n) {
+  moment = null; momentPosen = null;
   name = n; aenderungen = {}; anteil = 1;
   $('#pg-anteil').value = 1; $('#pg-rute').value = ''; $('#pg-mimik').value = '';
   zeichne();
@@ -93,7 +140,7 @@ const kopf = dunkel => a => {
 };
 
 function svgText() {
-  const p = pose(name, anteil, rute ? { ...aenderungen, rute } : aenderungen);
+  const p = aktuellePose();
   if ($('#pg-skelett').checked) return poseSvg(p, { view: VIEW });
   const dunkel = $('#pg-fell').value === 'dunkel';
   const [vx, vy, vw, vh] = VIEW;
@@ -103,15 +150,28 @@ function svgText() {
 }
 
 function zeichne() {
-  const sitz = SITZ.has(name);
+  const sitz = !moment && SITZ.has(name);
   for (const [bereich, key, , einheit] of REGLER) {
     const input = $(`#pg-${bereich}-${key}`);
-    const v = wert(bereich, key);
-    input.value = v; input.disabled = sitz && bereich === 'rumpf';
-    input.nextElementSibling.textContent = `${Math.round(v)} ${einheit}`;
+    const v = moment ? 0 : wert(bereich, key);
+    input.value = v; input.disabled = !!moment || (sitz && bereich === 'rumpf');
+    input.nextElementSibling.textContent = moment ? '–' : `${Math.round(v)} ${einheit}`;
   }
   $('#pg-sitz-hinweis').hidden = !sitz;
-  for (const b of document.querySelectorAll('[data-pose]')) b.setAttribute('aria-pressed', String(b.dataset.pose === name));
+  $('#pg-moment-hinweis').hidden = !moment;
+  $('#pg-rute').disabled = !!moment;
+  for (const el of document.querySelectorAll('.pg-nur-pose')) el.hidden = !!moment;
+  for (const el of document.querySelectorAll('.pg-nur-moment')) el.hidden = !moment;
+  $('#pg-moment-loeschen').hidden = !moment?.eigen;
+  for (const b of document.querySelectorAll('[data-pose]')) b.setAttribute('aria-pressed', String(!moment && b.dataset.pose === name));
+  for (const b of document.querySelectorAll('[data-moment]')) b.setAttribute('aria-pressed', String(moment?.schluessel === b.dataset.moment));
+  if (moment) {
+    $('#pg-titel').textContent = (moment.label || 'Moment').toUpperCase();
+    $('#pg-text').textContent = moment.text || '';
+    $('#pg-zeit-wert').textContent = `${versatz >= 0 ? '+' : '−'}${(Math.abs(versatz) / 120).toFixed(2).replace('.', ',')} s`;
+    $('#pg-stage').innerHTML = svgText();
+    return;
+  }
   $('#pg-titel').textContent = PRESETS[name].label.toUpperCase();
   $('#pg-text').textContent = PRESETS[name].text;
   const a = typeof anteil === 'number' ? anteil : anteil.rumpf;
@@ -125,13 +185,16 @@ function herunterladen() {
   [atem, rute] = vorher;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `lenny-${name}.svg`;
+  a.download = `lenny-${moment ? String(moment.schluessel).replace(/[^a-z0-9-]/gi, '') : name}.svg`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 async function kopieren() {
-  const text = `pose('${name}', ${anteil}, ${JSON.stringify(aenderungen)})`;
+  // a moment: the recipe at the chosen time (to send it for MOMENTE)
+  const text = moment
+    ? JSON.stringify({ label: moment.label, text: moment.text, antrieb: moment.antrieb, ablauf: moment.ablauf, bei: moment.bei + versatz, ...(aenderungen.darstellung?.mimik ? { mimik: aenderungen.darstellung.mimik } : moment.mimik ? { mimik: moment.mimik } : {}) })
+    : `pose('${name}', ${anteil}, ${JSON.stringify(aenderungen)})`;
   const knopf = $('#pg-kopieren');
   try { await navigator.clipboard.writeText(text); knopf.textContent = 'Kopiert ✓'; }
   catch { window.prompt('Werte zum Kopieren:', text); }
@@ -167,7 +230,9 @@ function ruhebewegung(t) {
   requestAnimationFrame(ruhebewegung);
   if (spielt || t - letztes < 33) return;
   letztes = t;
-  const skelett = $('#pg-skelett').checked, still = ruhig() || skelett;
+  const skelett = $('#pg-skelett').checked;
+  // a moment is a frozen instant: no breathing, no idle tail
+  const still = ruhig() || skelett || !!moment;
   const { px, dauer } = atemFuer(name);
   const w = ruteWedel(name, aenderungen);
   const neuAtem = still || !$('#pg-atmen').checked ? 0 : px * atemKurve(t / 1000 / dauer);
@@ -186,3 +251,6 @@ requestAnimationFrame(ruhebewegung);
 
 baueRegler();
 waehle('locker');
+// link from the simulation page: posen.html#moment=<id>
+const ausLink = new URLSearchParams(location.hash.slice(1)).get('moment');
+if (ausLink) document.querySelector(`[data-moment="${CSS.escape(ausLink)}"]`)?.click();
