@@ -43,6 +43,10 @@ export const VERHALTEN = Object.freeze({
   /** Stopping distance ≈ K × speed (s); measured with the Kraft-Rumpf:
    * steady walk 1.0, trot .61, run .61, but up to 1.14 / 1.07 / 1.03 while
    * still speeding up. The larger values: better short, then creep on. */
+  /** Speed up in the turn when the ball lies this far (px) beyond the turn's room. */
+  antrittWeg: 500,
+  /** Chasing out of a quick turn: room (px) he needs ahead to lower the head and grab in passing. */
+  durchMin: 350,
   stopK: { walk: 1.2, trot: 1.1, run: 1.05, gallop: 1.0, pace: .9 },
   /** Below this rest distance (px) a gait is too fast: walk the last bit. */
   kurz: { gallop: 2400, run: 1500, trot: 700 },
@@ -191,7 +195,13 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function fahre(b) {
     const z = ziel;
     if (!z || z.phase === 'da') return;
-    if (wd.dreht || wd.phase === 'anhalten') { z.phase = 'drehen'; return; }
+    if (wd.dreht || wd.phase === 'anhalten') {
+      z.phase = 'drehen';
+      // thrown while he was turning anyway (to the hand): far ahead after
+      // the turn, so speed up in it
+      if (z.durch && wd.ziel.richtung * (z.X - b.P[0]) > V.antrittWeg + bogen()) wd.beeilen();
+      return;
+    }
     const rest = richtung(b) * (z.X - istX(b, z.maul));
     if (z.phase === 'drehen') z.phase = 'start';
     // asleep or still getting up from it: first on his feet, then plan
@@ -203,11 +213,15 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         // facing back: the mouth then sits ~400 px nearer the spot. A spot
         // closer than `bogen` behind: walk on a bit first, then turn.
         if (-rest < bogen()) { sim.tempo('walk', .6); wd.befehl('walk'); z.phase = 'ausholen'; return; }
-        wende_(); z.phase = 'drehen'; return;
+        // chasing a ball far behind: speed up in the turn already (the
+        // walk grows, he leaves the turn trotting). Not for a near ball:
+        // he would come out too fast to stop at it.
+        wende_(z.durch && -rest > V.antrittWeg + bogen()); z.phase = 'drehen'; return;
       }
-      // still moving (e.g. out of a turn) and the spot is near: stop first
+      // still moving (e.g. out of a turn) and the spot is near: stop first;
+      // chasing (durch) with room to lower the head: go on and grab in passing
       const v = sim.tempoIst() * PX_PRO_M;
-      if (rest <= V.toleranz || (!sim.steht && rest < V.stopK.walk * v + 250)) { if (!sim.steht || sim.befohlen !== 'stand') wd.befehl('stand'); z.phase = 'halt'; return; }
+      if (rest <= V.toleranz || (!sim.steht && !(z.durch && rest > V.durchMin) && rest < V.stopK.walk * v + 250)) { if (!sim.steht || sim.befohlen !== 'stand') wd.befehl('stand'); z.phase = 'halt'; return; }
       // the gait: what was asked, but slower for short distances
       let g = z.versuche ? 'walk' : (z.gang || 'walk'), t = z.versuche ? sim.bereich('walk').min : z.tempo;
       if (g === 'gallop' && rest < V.kurz.gallop) { g = 'run'; t = null; }
@@ -252,7 +266,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   /** Turn round. The turn itself walks at the slowest walk; afterwards
    * wende.js puts back the walk speed from before, so set that slow too
    * (else he speeds up out of the turn and overshoots). */
-  function wende_() { sim.tempo('walk', sim.bereich('walk').min); wd.umdrehen(); }
+  function wende_(schnell = false) { sim.tempo('walk', sim.bereich('walk').min); wd.umdrehen({ schnell }); }
 
   // ---- choosing what to do next ------------------------------------------
   function bummeln(b) {

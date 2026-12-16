@@ -56,6 +56,8 @@ export const WENDE = Object.freeze({
   laufen: 4, pause: 1,
 });
 
+/** Speeding up in the turn: share of the half circle after which he trots, and at what speed (m/s). */
+export const ANTRITT = Object.freeze({ trab: .55, trabTempo: 2.4 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = x => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 const DEG = 180 / Math.PI;
@@ -180,11 +182,17 @@ export function wende(sim, { start = 'fern' } = {}) {
   let s = 0, ruhe = 0;
   // walking speed in the turn (m/s); null = the slowest walk
   let drehTempo = null;
+  // speeding up in the turn (Patrick 16.12.2026: „beim Drehen schon
+  // beschleunigen, damit Lenny schon fast läuft, wenn er den Ball jagt“):
+  // the walk grows to its top speed along the half circle, in its last part
+  // he trots, and leaves the turn still trotting
+  let antritt = false;
 
   const dreht = () => phase !== 'gerade' && phase !== 'anhalten';
 
-  function umdrehen() {
+  function umdrehen({ schnell = false } = {}) {
     if (phase !== 'gerade') return;
+    antritt = schnell;
     if (!hin) danach = GAENGE.includes(sim.befohlen) ? sim.befohlen : 'stand';
     phase = 'anhalten'; uhr = 0; ruhe = 0;
     if (sim.befohlen !== 'stand') sim.befehl('stand');
@@ -214,7 +222,8 @@ export function wende(sim, { start = 'fern' } = {}) {
 
   function endeWende() {
     sim.tempo('walk', tempoAlt);
-    const weiter = hin ? hin.gang : (danach ?? 'stand');
+    const weiter = hin ? hin.gang : antritt && (danach ?? 'stand') === 'stand' ? sim.befohlen : (danach ?? 'stand');
+    antritt = false;
     danach = null;
     sim.befehl(weiter);
     if (hin) Object.assign(hin, { phase: 'laufen', uhr: 0 });
@@ -241,6 +250,11 @@ export function wende(sim, { start = 'fern' } = {}) {
     } else if (phase === 'einblenden') {
       if (uhr >= WENDE.ein) startWende();
     } else if (phase === 'dreht') {
+      if (antritt) {
+        const k = clamp((s - weg.s0) / weg.L, 0, 1), v0 = drehTempo ?? TEMPO.walk.min;
+        sim.tempo('walk', v0 + (TEMPO.walk.max - v0) * smooth(k / ANTRITT.trab));
+        if (k >= ANTRITT.trab && sim.befohlen === 'walk') { sim.tempo('trot', ANTRITT.trabTempo); sim.befehl('trot'); }
+      }
       if (s >= weg.ende) endeWende();
     } else if (phase === 'ausblenden') {
       if (uhr >= WENDE.aus) phase = 'gerade';
@@ -308,6 +322,8 @@ export function wende(sim, { start = 'fern' } = {}) {
 
   return {
     schritt, umdrehen, befehl, hinUndHer,
+    /** Speed up in the turn already under way (or about to start). */
+    beeilen() { if (phase !== 'gerade' && phase !== 'ausblenden') antritt = true; },
     get phase() { return phase; }, get dreht() { return dreht(); }, get hin() { return !!hin; },
     get spur() { return weg.pos(s)[1]; },
     /** Lane and heading (+1 right, -1 left) once the turn under way or

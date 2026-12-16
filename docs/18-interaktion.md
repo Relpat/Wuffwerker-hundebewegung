@@ -75,6 +75,15 @@ Patrick wählte „Ja, als 3D-Pose bauen“.
 - Beim Ausruhen wählt Lenny zufällig eine von drei Schlafposen.
 - Grenzen: liegt auf dem Bauch, nicht auf der Seite. Die Vorderbeine bleiben wie im Platz (unter den Körper gefaltete Vorderbeine verletzten Gelenkgrenzen und Boden im Übergang).
 
+## Nachtrag 16.12.2026: Antritt in der Wende
+
+Patrick: „dass er beim Drehen schon beschleunigt. Also damit Lenny schon fast läuft, wenn er den Ball jagt“.
+
+- `wende.umdrehen({ schnell: true })` bzw. `wende.beeilen()` für eine schon laufende Wende: Das Gehtempo wächst im Halbkreis vom Wendetempo bis zum schnellsten Schritt, ab 55 % des Bogens trabt er (2,4 m/s, `ANTRITT`) und verlässt die Wende im Trab statt im Stand. Danach übernimmt der Jagdgang (Laufen/Galopp).
+- Nur beim Jagen und nur, wenn der Ball weit genug liegt (`antrittWeg` 500 px + Platz der Wende). Bei einem nahen Ball käme er zu schnell aus der Wende und müsste wieder umdrehen.
+- Aus dem Antritt heraus hält er nicht erst an, wenn noch ≥ 350 px (`durchMin`) bis zum Ball sind: er senkt den Kopf und nimmt den Ball im Vorbeilaufen.
+- Tests: Wende mit Antritt hält die Gelenkgrenzen und endet im Trab über 1,4 m/s; Würfe hinter Lenny (3 Stärken) werden geholt.
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.
