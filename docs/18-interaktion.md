@@ -58,6 +58,14 @@ Patrick: „Ausruhen = schlafen“.
 - Nebenbei: Stand Lenny unter einem noch fliegenden Ball, blieb er stehen und schlich danach in kleinen Schritten heran. Jetzt wird er langsamer (Gehen) und nimmt den Ball im Vorbeigehen; ist er doch zu kurz gestoppt, geht er weiter und greift im Gehen.
 - Test „munter holt schneller“ startet beide Hunde jetzt gleich (vorher nach 20 s Bummeln an verschiedenen Orten, evtl. schlafend).
 
+## Nachtrag 16.12.2026: Schlafen entspannt, Kopf auf der Pfote
+
+Patrick: „Schlafen heißt entspannen … auch die Rute muss locker auf dem Boden liegen … Und da gibt es noch eine Schlafposition, mit dem Kopf auf den Vorderpfoten“.
+
+- Generator-Pose „Schlafen“: Die Rute fällt vom Ansatz ab und liegt flach am Boden (`rute: [-10, -5, 5, 20, 30, 20]`). In der Seitenansicht liegt sie über dem gestreckten Hinterbein; dafür das Feld `darstellung.ruteAmBoden` (Umriss-Test erlaubt dort Rute über Hinterbein). Ein stärkerer Knick am Ansatz lässt den Rutenumriss sich selbst schneiden.
+- Neue Generator-Pose `schlafenPfote` („Schlafen, Kopf auf der Pfote“): gleicher Körper, Hals etwas höher, das Kinn liegt auf dem nahen Unterarm. In der Simulation als Befehl; beim Ausruhen wählt Lenny zufällig eine der beiden Schlafposen.
+- Einrollen: Im 2D-Rig nicht darstellbar (Seitenansicht, Biegung nur nach oben/unten). Mit dem 3D-Körper biegt sich der Rücken seitlich (Versuch `seitbiegen` bis 140°), die Beine bleiben aber gestreckt; für echtes Einrollen braucht es eine eigene 3D-Pose (auf der Seite, Beine angezogen, Nase an der Rute).
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.

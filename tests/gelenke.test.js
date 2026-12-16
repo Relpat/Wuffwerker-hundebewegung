@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GELENKE, gelenkWinkel, winkelAlle, pruefeGelenke, begrenzeGelenke } from '../src/skeleton/gelenke.js';
-import { pose, PRESETS } from '../src/poses/presets.js';
+import { pose, PRESETS, presetSpec } from '../src/poses/presets.js';
 import { generatePose } from '../src/poses/generator.js';
 import { poseAt, GAITS } from '../src/animation/gaits.js';
 import { JOINTS } from '../src/skeleton/stand.js';
@@ -114,7 +114,7 @@ test('a paw on the floor never slides: it stays or it steps (lifted)', () => {
   // the sleep) the legs carry no weight and may slide.
   const PAWS = ['frontPaw', 'farFrontPaw', 'hindPaw', 'farHindPaw'];
   for (const name of Object.keys(PRESETS)) {
-    const frei = PRESETS[name].vorstufe?.[1] ?? 1;
+    const frei = presetSpec(name).vorstufe?.[1] ?? 1;
     const rest = pose(name, 0).joints;
     const start = {};
     for (let s = 0; s <= 200; s++) {

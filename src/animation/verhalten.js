@@ -97,6 +97,8 @@ export function nachEnergie(e) {
   };
 }
 
+/** Sleeping poses (Patrick 16.12.2026: Ausruhen = schlafen; head between or on the paws). */
+export const SCHLAF = Object.freeze(['schlafen', 'schlafenPfote']);
 export const KOPF = Object.freeze({ vorn: 14, hals: 62, kopf: 18 });
 const HALS = ['neckBase', 'neckMid', 'occiput', 'nose', 'jaw', 'chin'], SCHAEDEL = ['nose', 'jaw', 'chin'];
 const HINTEN = new Set(['hip', 'stifle', 'hock', 'hindPaw', 'hindToe', 'farHip', 'farStifle', 'farHock', 'farHindPaw', 'farHindToe']);
@@ -194,7 +196,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     if (z.phase === 'drehen') z.phase = 'start';
     // asleep or still getting up from it: first on his feet, then plan
     // (while lying the mouth sits far ahead between the paws)
-    if (z.phase === 'start' && b.pose?.preset === 'schlafen') { if (sim.befohlen !== 'stand') wd.befehl('stand'); return; }
+    if (z.phase === 'start' && SCHLAF.includes(b.pose?.preset)) { if (sim.befohlen !== 'stand') wd.befehl('stand'); return; }
     if (z.phase === 'start') {
       if (rest < -V.toleranz) {
         // behind him. A turn is a half circle that ends where it began, but
@@ -271,7 +273,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function danachBummeln() {
     const r = zufall();
     if (r < .45) { setze('schnuppern', zwischen(mal(V.schnuppern, E.dauer), zufall)); return; }
-    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl('schlafen'); return; }
+    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl(zufall() < .5 ? 'schlafen' : 'schlafenPfote'); return; }
     setze('stehen', zwischen(mal(V.stehen, E.dauer), zufall));
   }
 
@@ -335,7 +337,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       case 'bereit': {
         kopfZiel = 0;
         // keen: on his feet (or sitting), facing the ball in the hand
-        if (sim.befohlen === 'platz' || sim.befohlen === 'schlafen') wd.befehl('stand');
+        if (sim.befohlen === 'platz' || SCHLAF.includes(sim.befohlen)) wd.befehl('stand');
         if (hand && !wd.dreht && wd.phase === 'gerade' && sim.steht) {
           const kopfX = b.P[0] + Math.cos(b.h) * 200;
           if (richtung(b) * (hand.x - kopfX) < -250) wende_();

@@ -12,7 +12,7 @@ import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { wende, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
 import { layers3d, zeichne3d } from './3d/render3d.js';
 import { pose3d } from './3d/skeleton3d.js';
-import { verhalten, kopfSenken, kopfNeigen, maulPunkt } from './animation/verhalten.js';
+import { verhalten, kopfSenken, kopfNeigen, maulPunkt, SCHLAF } from './animation/verhalten.js';
 import { ball as neuerBall, BALL } from './animation/ball.js';
 import './style.css';
 
@@ -261,7 +261,7 @@ let kamera = kameraZiel();
 let schlaf = 0, atemUhr = 0;
 const ATEM = atemFuer('schlafen');
 function schlafen(dt) {
-  const soll = out.zustand === 'liegen' && sim.haltung === 'schlafen' ? 1 : 0;
+  const soll = out.zustand === 'liegen' && SCHLAF.includes(sim.haltung) ? 1 : 0;
   schlaf += Math.sign(soll - schlaf) * Math.min(Math.abs(soll - schlaf), dt / (soll ? 1.5 : .3));
   atemUhr += dt;
 }
