@@ -50,7 +50,7 @@ export function legSide(cam, flat, group) {
 
 /** Layers {name, fill, loops} of a pose for one camera. `fill` is a colour
  * key or {von, nach, t} (mix of two colour keys). */
-export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d, locken = true, atem = 0, kopf = 'volumen' } = {}) {
+export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = pose.dreh3d, locken = true, atem = 0, kopf = 'volumen', kopfMass } = {}) {
   const cam = view({ yaw, pitch });
   const sk = pose3d(pose, dreh);
   // comic head (E5): the drawn head replaces skull, muzzle, beard and ears
@@ -113,7 +113,7 @@ export function layers3d(pose, { yaw = 0, pitch = 12, cell = 3, k = 14, dreh = p
   };
   let marks = [], kopfAnker = null;
   if (comic) {
-    kopfAnker = kopfAnsicht(sk, cam);
+    kopfAnker = kopfAnsicht(sk, cam, kopfMass ? { mass: kopfMass } : {});
     // the head goes behind the body once it is clearly farther away than the chest
     const brust = cam.project(...posedVolumes(sk).find(x => x.group === 'body').c).d;
     kopfAnker.hinten = kopfAnker.d > brust + KOPF_HINTEN;
@@ -164,11 +164,19 @@ export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', view = [160, 
     const h = 250 * anker.s, x1 = Math.min(vb[0], anker.x - h - 20), y1 = Math.min(vb[1], anker.y - h - 20);
     vb = [r1(x1), r1(y1), r1(Math.max(vb[0] + vb[2], anker.x + h + 20) - x1), r1(Math.max(vb[1] + vb[3], anker.y + h + 20) - y1)];
   }
-  const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B', fellBart: '#A39888' };
-  const C = look === 'grau' ? grau : farben;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}">`;
   s += `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#FBF6EE"/>`;
-  s += `<ellipse cx="${r1(shadow.x)}" cy="${r1(shadow.y)}" rx="${r1(shadow.rx)}" ry="${r1(shadow.ry)}" fill="#EFE5D5"/>`;
+  s += zeichne3d({ layers, marks, shadow, kopf: anker }, { look, farben, mimik });
+  if (title) s += `<text x="${vb[0] + 16}" y="${vb[1] + 34}" font-family="sans-serif" font-size="${r1(vb[2] / 24)}" font-weight="700" fill="#26334a">${title}</text>`;
+  return s + '</svg>';
+}
+
+/** SVG elements (no <svg> frame) of the result of layers3d: floor shadow,
+ * comic head, layers, face marks. `schatten: false` leaves the shadow out. */
+export function zeichne3d({ layers, marks, shadow, kopf: anker }, { look = 'lenny', farben = LENNY_FARBEN, mimik = 'freundlich', schatten = true } = {}) {
+  const grau = { fell: '#B9AFA4', fellFern: '#8F857B', fellOhr: '#A59A8E', fellOhrDunkel: '#7E746B', fellBart: '#A39888' };
+  const C = look === 'grau' ? grau : farben;
+  let s = schatten ? `<ellipse cx="${r1(shadow.x)}" cy="${r1(shadow.y)}" rx="${r1(shadow.rx)}" ry="${r1(shadow.ry)}" fill="#EFE5D5"/>` : '';
   const kopfTeil = anker ? kopfSvg(anker, { mimik, farben }) : '';
   if (anker?.hinten) s += kopfTeil;
   for (const l of layers) {
@@ -182,8 +190,7 @@ export function svg3d(pose, { yaw = 0, pitch = 12, look = 'lenny', view = [160, 
     if (m.type === 'auge') s += `<circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="6" fill="${farben.navy}"/>`;
     else s += `<circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="9" fill="${farben.nase}"/>`;
   }
-  if (title) s += `<text x="${vb[0] + 16}" y="${vb[1] + 34}" font-family="sans-serif" font-size="${r1(vb[2] / 24)}" font-weight="700" fill="#26334a">${title}</text>`;
-  return s + '</svg>';
+  return s;
 }
 
 /** Skeleton view (stage E1): faint body volumes and the 3D bones, drawn far

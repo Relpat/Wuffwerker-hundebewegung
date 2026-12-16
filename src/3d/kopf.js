@@ -47,7 +47,7 @@ export const WECHSEL = Object.freeze({ breite: 9, tiefe: .22 });
 export const KOPF_MASS = 1.3;
 
 /** Which view, where and how big. `sk` = pose3d skeleton, `cam` = view(). */
-export function kopfAnsicht(sk, cam) {
+export function kopfAnsicht(sk, cam, { mass = KOPF_MASS } = {}) {
   const R = sk.bones['occiput>nose'].R;
   const M = cam.M;
   const toCam = v => mulMV(M, mulMV(R, v));
@@ -59,7 +59,7 @@ export function kopfAnsicht(sk, cam) {
   const e = deg(Math.asin(Math.max(-1, Math.min(1, -u[2])))); // looking down on the head
   const F = posedFace(sk);
   const c = cam.project(...F.skull);
-  const s = Math.hypot(...[0, 1, 2].map(k => sk.pos.nose[k] - sk.pos.occiput[k])) / 250 * KOPF_MASS;
+  const s = Math.hypot(...[0, 1, 2].map(k => sk.pos.nose[k] - sk.pos.occiput[k])) / 250 * mass;
   const bump = d => Math.max(0, 1 - Math.abs(d) / WECHSEL.breite);
   let ansicht, dreh, quetsch;
   if (e > OBEN_AB) {
