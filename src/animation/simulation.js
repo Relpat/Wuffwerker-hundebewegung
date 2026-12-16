@@ -319,6 +319,9 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   let ausSprung = false;
   const uhrWerte = (m, v, k = 1) => Object.fromEntries(Object.keys(m).map(x => [x, TEMPO[x] ? gangBei(x, clamp(v / PX_PRO_M, ausSprung ? lerp(TEMPO[x].min, bereich(x).min, k) : bereich(x).min, bereich(x).max)) : G[x]]));
   let automatisch = false, autoTempo = 0;
+  // Drive (Patrick 16.12.2026, „Energielevel“): starting, stopping and speed
+  // changes go `schwung` times as fast (1 = the measured values).
+  let schwung = 1;
   // Gait mix: blends from `von` to the one-hot `ziel` while `w` runs 0 → 1.
   let von = { [startGang]: 1 }, nach = { [startGang]: 1 }, w = 1, wDauer = 1;
   // Speed share 0 (standing) … 1 (full gait speed), eased in both directions.
@@ -408,14 +411,14 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
       // (out of the gallop: towards the run, whose bounds shorten to a stop)
       von = mix(); nach = { [auslauf]: 1 }; w = 0;
       wDauer = Math.max(...Object.keys(von).map(g => G[g].period)) * WECHSEL_PERIODEN;
-      kVon = kNow; kZiel = 0; kT = 0; kDauer = HALT_ZEIT * Math.max(.3, kNow);
+      kVon = kNow; kZiel = 0; kT = 0; kDauer = HALT_ZEIT / schwung * Math.max(.3, kNow);
     } else {
       if (steht()) { von = { [ziel]: 1 }; anlaufPhasen(ziel); }
       else if (BEINE.every(b => beine[b].zuHause || beine[b].p < G[ziel].stance - ROLL)) { von = mix(); anlaufPhasen(ziel); }
       else von = mix();
       nach = { [ziel]: 1 }; w = 0;
       wDauer = Math.max(...[...Object.keys(von), ziel].map(g => G[g].period)) * WECHSEL_PERIODEN;
-      kVon = kNow; kZiel = 1; kT = 0; kDauer = ANLAUF_ZEIT * Math.max(.3, 1 - kNow);
+      kVon = kNow; kZiel = 1; kT = 0; kDauer = ANLAUF_ZEIT / schwung * Math.max(.3, 1 - kNow);
       for (const b of BEINE) { beine[b].zuHause = false; beine[b].ohneRoll = false; }
     }
     offsetVon = { ...offset };
@@ -1032,7 +1035,7 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
     for (const g of Object.keys(TEMPO)) {
       const soll = g === 'gallop' && bremsFuer ? Math.min(tempoSoll[g], TEMPO.run.max) : tempoSoll[g];
       if (tempoIst[g] === soll) continue;
-      const d = soll - tempoIst[g], max = (bremsFuer && g === 'gallop' ? BREMS_BESCHL : TEMPO_BESCHL) * dt;
+      const d = soll - tempoIst[g], max = (bremsFuer && g === 'gallop' ? BREMS_BESCHL : TEMPO_BESCHL) * schwung * dt;
       tempoIst[g] += clamp(d, -max, max);
       Object.assign(G[g], gangBei(g, tempoIst[g]));
     }
@@ -1097,6 +1100,11 @@ export function simulation({ start = 'stand', farBind: FAR_BIND = DEFAULT_FAR_BI
   }
 
   return { befehl, schritt, get befohlen() { return befohlen; },
+    /** Tail expression ('auto' = by gait, or a name of tail.js EXPRESSIONS);
+     * the spring layer lets the tail swing over. */
+    set rute(x) { ruteAusdruck = x; }, get rute() { return ruteAusdruck; },
+    /** Drive: start, stop and speed changes this many times as fast (1 = standard). */
+    set schwung(x) { schwung = clamp(x, .5, 2); }, get schwung() { return schwung; },
     /** Kraft-Rumpf (null with antrieb 'kinematisch'): state and paw forces. */
     get kraft() { return R; },
     /** Speed control: `tempo(gang, m/s)` per gait; `automatik(an)` + `fahrt(m/s)`

@@ -86,3 +86,33 @@ input { accent-color: #26334a; width: 17px; height: 17px; }
 .sim-moment { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13px; }
 /* on the phone the transition sliders are hidden; the moment's time slider stays (Patrick uses the phone) */
 @media (max-width: 860px) { .pg-aktionen label.pg-nur-moment { display: flex; gap: 8px; align-items: center; width: 100%; } .pg-aktionen label.pg-nur-moment input { flex: 1; } }
+
+/* Interaktion (Patrick 16.12.2026): the meadow fills a landscape screen. */
+.ia-body { background: #f8f4eb; }
+.ia-feld { position: relative; width: 100%; height: min(100svh, calc(100vw / 2.3077)); min-height: 280px; overflow: hidden; background: #FBF6EE; touch-action: none; user-select: none; -webkit-user-select: none; }
+#ia-stage { position: absolute; inset: 0; cursor: grab; }
+#ia-stage:active { cursor: grabbing; }
+#ia-stage svg { display: block; width: 100%; height: 100%; }
+.ia-oben { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); pointer-events: none; font-size: 13px; }
+.ia-nav, .ia-anzeige { display: flex; align-items: center; gap: 10px; background: #ffffffcc; border: 1px solid #e5ddd1; border-radius: 999px; padding: 5px 12px; pointer-events: auto; }
+.ia-nav a { color: #26334a; font-weight: 700; text-decoration: none; }
+.ia-titel { color: #bf452c; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; font-size: 11px; }
+#ia-status { font-weight: 700; min-width: 11ch; }
+.ia-laune { display: flex; align-items: center; gap: 6px; color: #6b6257; font-size: 11px; }
+.ia-balken { width: 70px; height: 8px; border-radius: 4px; background: #eadfce; overflow: hidden; }
+#ia-laune { display: block; height: 100%; width: 0; background: #d9a15a; transition: width .15s linear, background .3s; }
+#ia-laune.voll { background: #bf452c; }
+.ia-tipp { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; max-width: min(560px, 90%); text-align: center; font-size: 13px; background: #ffffffd9; border: 1px solid #e5ddd1; border-radius: 12px; padding: 6px 12px; pointer-events: none; transition: opacity .6s; }
+.ia-tipp.weg { opacity: 0; }
+.ia-text { padding-top: 10px; }
+.ia-text .kicker { margin-top: 16px; }
+.ia-quer { display: none; }
+@media (orientation: portrait) and (max-width: 820px) {
+  .ia-quer { display: grid; place-items: center; position: fixed; inset: 0; z-index: 10; background: #f8f4ebf2; text-align: center; font-weight: 700; }
+  .ia-quer-icon { display: inline-block; font-size: 54px; animation: ia-drehen 2.4s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .ia-quer-icon { animation: none; } }
+}
+@keyframes ia-drehen { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+.ia-energie { display: flex; align-items: center; gap: 6px; color: #6b6257; font-size: 11px; }
+.ia-energie input { width: 80px; accent-color: #bf452c; }
+@media (max-height: 420px) { .ia-laune > span:first-child { display: none; } .ia-oben { font-size: 12px; } .ia-energie input { width: 64px; } }

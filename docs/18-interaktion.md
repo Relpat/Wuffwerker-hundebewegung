@@ -1,0 +1,41 @@
+# 18 – Interaktion: Ball spielen mit Lenny
+
+Stand 16.12.2026. Seite `interaktion.html` (`src/interaktion-seite.js`), Verhalten `src/animation/verhalten.js`, Ball `src/animation/ball.js`, Tests `tests/interaktion.test.js`.
+
+## Ziel
+
+Patrick (16.12.2026): Bereich „Interaktion“ im Querformat. Lenny etwas kleiner auf einem Spielfeld. Ball aufheben und werfen (Touch oder Maus). Lenny läuft hinterher, muss aber erst animiert werden: Ball vor seinem Gesicht halten und wedeln. Ohne Ball läuft Lenny von selbst herum, legt sich hin, ruht, steht auf und schnuppert woanders.
+
+## Aufbau
+
+- **Spielfeld:** etwa 5 m breit (3000 px), feste Kamera, Seitenansicht wie die Simulation (2D, während einer Wende 3D). Kraft-Rumpf an.
+- **Verhalten** (`verhalten.js`): eine Zustandsmaschine über Simulation und Wende. Sie gibt nur die Befehle, die es auch als Knöpfe gibt (Gangart, Tempo, Stehen, Sitz, Platz, Umdrehen), dazu den Kopf.
+  - Allein: bummeln (Gehen 0,6–1,0 m/s zu einem Zufallsziel), danach schnuppern (2,5–5 s), liegen (Platz 6–12 s) oder kurz stehen.
+  - Ball nah am Gesicht bewegt: „neugierig“ (bleibt stehen, Rute aufmerksam). Wedeln füllt die Spiellaune (900 px Weg). Voll = „animiert“: steht auf, dreht sich zum Ball, Rute aufgeregt.
+  - Wurf (nur animiert): rennt zum Ruhepunkt des Balls (Laufen 3 m/s, kürzer Trab oder Gehen), nimmt ihn auf, trabt zum Wurfpunkt zurück, legt ab, setzt sich und wartet 15 s. Danach verliert er die Lust.
+  - Ball wegnehmen geht immer, auch aus dem Maul.
+- **Anhalten an einem Punkt:** Bremsweg ≈ K × Tempo (gemessen, Kraft-Rumpf: Gehen 1,0–1,14 s, Trab und Laufen 0,61 s, beim Beschleunigen bis 1,07 s). Lenny gibt den Halt-Befehl mit dem größeren Wert und schleicht im langsamsten Schritt nach. Fehler am Ball im Test < 50 px (8 cm), meist < 35.
+- **Umdrehen:** Wende aus `wende.js` (Halbkreis, Mitte bleibt). Liegt das Ziel näher als 650 px hinter dem Maul, geht Lenny erst ein Stück weiter, dann dreht er. Vor der Wende wird das Gehtempo auf das langsamste gesetzt, sonst beschleunigt er danach und schießt über das Ziel.
+- **Kopf senken** (`kopfSenken`): Der Hals des Rigs ist zu kurz, um allein den Boden zu erreichen (Maul blieb ~15 cm darüber). Deshalb kippt der Rumpf um die Hüfte nach vorn (14°, Biegung verteilt von Hüfte bis Widerrist), die Vorderbeine beugen sich per IK mit stehenden Pfoten, dann der Hals um seine Wurzel (62°) und der Kopf ums Hinterhaupt (18°). Gelenke bleiben in ihren Grenzen (Test).
+- **Ball** (`ball.js`): Schwerkraft, Abprallen (45 %), Rollreibung 2,2 m/s², Wände an den Büschen. `ruhe()` rechnet den Ruhepunkt voraus; dorthin läuft Lenny.
+- Neue Simulations-Eigenschaft `sim.rute` (Rutenausdruck zur Laufzeit, Federschicht lässt die Rute überschwingen).
+
+## Nachtrag 16.12.2026: zügiger, Energie, Spielfeld
+
+Patrick: „Das muss ein bisschen zügiger gehen … so ein Energielevel … isometrischer … der Ball verschwindet nicht hinter Lenny“.
+
+- **Energie-Regler** (0 träge … 1 munter, Standard 0,7, im Gerät gespeichert). `nachEnergie(e)` in `verhalten.js` setzt:
+  - `sim.schwung` 0,8–1,8: Anlaufen, Anhalten und Tempowechsel so viel schneller (neu in `simulation.js`, Standard 1 = bisher).
+  - `wd.drehTempo` 0,45–1,0 m/s: Gehtempo in der Wende (neu in `wende.js`, Standard = langsamster Schritt). Wende 5,3 s → 2,7 s, Gelenke in ihren Grenzen (Test).
+  - Bummeln 0,6–1,3 m/s, bei Energie öfter Trab; Jagen Laufen 2,4–3,4 m/s, ab Energie 0,6 Galopp bis 6 m/s (kurz vor dem Ball Laufen); Bringen Trab 1,2–2,3 m/s.
+  - Ruhezeiten ×1,4 … ×0,6, Hinlegen seltener, Wedeln für volle Spiellaune 1300 … 450 px, Aufnehmen schneller, Warten 10 … 22 s.
+- Platz für die Wende hinter dem Maul wächst mit dem Wendetempo (er läuft aus der schnelleren Wende länger aus).
+- **Spielfeld mehr von oben:** Tiefe mit 22° statt 8° (Spuren auf dem Bildschirm ~180 px auseinander), Horizont höher, Wiese mit Verlauf, Grasbüschel nach hinten kleiner, Büsche vom Horizont bis vorn. Die 3D-Wende wird mit denselben 22° gezeichnet. Lenny selbst bleibt die Seitenansicht (das 2D-Rig hat keine Draufsicht).
+- **Ball immer vorn:** wird nach Lenny gezeichnet, sein Schatten liegt auf seiner Spur.
+
+## Grenzen
+
+- Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.
+- Eine Wende dauert je nach Energie 2,7 bis 5 s.
+- Beim Aufnehmen gleitet der Ball das letzte Stück (bis ~8 cm) ins Maul.
+- `?debug` an der URL legt `window.ia` für Aufnahmen und Prüfungen an.

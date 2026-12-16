@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wuffwerker – Interaktion</title>
+</head>
+<body class="ia-body">
+  <section class="ia-feld" aria-label="Spielfeld">
+    <div id="ia-stage" role="img" aria-label="Lenny auf einer Wiese, daneben ein Ball. Ball antippen, vor Lennys Nase wedeln, dann werfen."></div>
+    <div class="ia-oben">
+      <nav class="ia-nav" aria-label="Seiten"><a href="./simulation.html">← Simulation</a><span class="ia-titel">Interaktion</span></nav>
+      <div class="ia-anzeige">
+        <span id="ia-status" role="status">schaut sich um</span>
+        <span class="ia-laune" title="Spiellaune"><span>Spiellaune</span><span class="ia-balken"><span id="ia-laune"></span></span></span>
+        <label class="ia-energie" for="ia-energie"><span>Energie</span><input id="ia-energie" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
+      </div>
+    </div>
+    <p class="ia-tipp" id="ia-tipp">Ball antippen und halten, vor Lennys Nase hin und her wedeln. Dann werfen: schwungvoll ziehen und loslassen.</p>
+  </section>
+  <div class="ia-quer" aria-hidden="true"><div><span class="ia-quer-icon">⟳</span><p>Bitte das Handy quer halten.</p></div></div>
+  <main class="ia-text">
+    <p class="kicker">Interaktion · <time>%VITE_STAND%</time></p>
+    <div class="disclaimer"><strong>So geht’s:</strong> Lenny ist allein unterwegs: Er läuft herum, schnuppert am Boden, legt sich hin und ruht, steht wieder auf und geht woanders hin. Den Ball antippen und festhalten. Vor seinem Gesicht hin und her bewegen, bis die Spiellaune voll ist. Dann steht Lenny auf und schaut auf den Ball. Schwungvoll ziehen und loslassen = werfen. Lenny rennt hin, nimmt den Ball ins Maul und bringt ihn dorthin zurück, wo er geworfen wurde. Er legt ihn ab, setzt sich und wartet. Ohne neuen Wurf verliert er nach einer Weile die Lust und bummelt weiter. Den Ball kann man ihm jederzeit wieder wegnehmen.</div>
+    <div class="disclaimer"><strong>Energie:</strong> Der Regler oben bestimmt, wie munter Lenny ist. Viel Energie: er läuft schneller an, bremst und wendet schneller, trabt beim Herumlaufen öfter, rennt im Galopp zum Ball, ruht kürzer und ist schneller in Spiellaune. Wenig Energie: er bummelt, liegt öfter und länger und braucht mehr Wedeln.</div>
+    <div class="disclaimer"><strong>Entwurf, Grenzen:</strong> Lenny bewegt sich nur auf zwei Spuren hin und her (Seitenansicht). Zum Umdrehen geht er einen Bogen von etwa 1,2 m im Schritt (je nach Energie 2,5 bis 5 s). Liegt der Ball dicht hinter ihm, geht er erst ein Stück weiter und dreht dann. Zum Aufnehmen senkt er den Vorderkörper und den Kopf; die Vorderpfoten bleiben stehen.</div>
+  </main>
+  <script type="module" src="/src/interaktion-seite.js"></script>
+</body>
+</html>
