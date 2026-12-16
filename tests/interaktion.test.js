@@ -125,7 +125,9 @@ test('Energie: a lively Lenny fetches faster than a sluggish one, and turns fast
   assert.ok(nachEnergie(1).drehTempo > nachEnergie(0).drehTempo && nachEnergie(1).schwung > nachEnergie(0).schwung);
   for (const seed of [4, 5]) {
     const traege = welt(seed, 0), munter = welt(seed, 1);
-    traege.schritt(20 * 120); munter.schritt(20 * 120);
+    // same start for both (after 20 s of wandering they stand in different
+    // places, may be asleep, and the throw may hit a wall: not an energy matter)
+    traege.schritt(120); munter.schritt(120);
     const t0 = holen(traege), t1 = holen(munter);
     assert.ok(t0 < 60 && t1 < 60, `beide bringen zurück (${t0.toFixed(1)} / ${t1.toFixed(1)} s)`);
     assert.ok(t1 < t0, `munter schneller: ${t1.toFixed(1)} s < ${t0.toFixed(1)} s`);

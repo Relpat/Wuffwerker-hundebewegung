@@ -7,7 +7,7 @@
  * camera stands still: the whole field is in view. */
 import { simulation, PX_PRO_M } from './animation/simulation.js';
 import { JOINTS } from './skeleton/stand.js';
-import { lennyGroup, LENNY_FARBEN } from './render/lenny.js';
+import { lennyGroup, LENNY_FARBEN, atemFuer, atemKurve } from './render/lenny.js';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { wende, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
 import { layers3d, zeichne3d } from './3d/render3d.js';
@@ -37,7 +37,7 @@ const SIN_P = Math.sin(PITCH * Math.PI / 180), DEG = 180 / Math.PI;
 /** Screen height of a point at depth Z in the floor plane (far lane = 0). */
 const tiefe = Z => SIN_P * (SPUR / 2 - Z);
 const STATUS = {
-  bummeln: 'läuft herum', schnuppern: 'schnuppert', liegen: 'ruht sich aus', stehen: 'schaut sich um',
+  bummeln: 'läuft herum', schnuppern: 'schnuppert', liegen: 'schläft', stehen: 'schaut sich um',
   neugierig: 'schaut neugierig', bereit: 'will spielen!', jagen: 'rennt dem Ball nach', aufnehmen: 'nimmt den Ball',
   abbremsen: 'hat den Ball!', bringen: 'bringt den Ball', ablegen: 'legt den Ball ab', warten: 'wartet auf den nächsten Wurf',
 };
@@ -145,8 +145,11 @@ function lennySvg() {
   // head down = profile (looks at the floor), keen = looks at the person
   // profile while he watches the ball ahead or has the head down
   const blick = Math.max(w.blick, Math.min(1, out.kopf * 2), out.vorn || 0);
+  // eyes shut only while really asleep, not on the way down or up
+  const mimik = m => schlaf > .5 ? 'schlafen' : m === 'schlafen' ? 'freundlich' : m;
+  const atem = schlaf ? ATEM.px * schlaf * atemKurve(atemUhr / ATEM.dauer) : 0;
   let s = '';
-  if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia' }) + '</g>';
+  if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, mimik: mimik(a.mimik), blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia', atem }) + '</g>';
   if (b.d3 > 0) {
     const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: PITCH, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
     const pr = r.cam.project(b.w[0], b.w[1], 0);
@@ -254,6 +257,14 @@ function kameraZiel() {
   return Math.max(0, Math.min(FELD - BREITE, mitte - BREITE / 2));
 }
 let kamera = kameraZiel();
+// asleep (Patrick: Ausruhen = schlafen): eyes close once he lies, slow deep breathing
+let schlaf = 0, atemUhr = 0;
+const ATEM = atemFuer('schlafen');
+function schlafen(dt) {
+  const soll = out.zustand === 'liegen' && sim.haltung === 'schlafen' ? 1 : 0;
+  schlaf += Math.sign(soll - schlaf) * Math.min(Math.abs(soll - schlaf), dt / (soll ? 1.5 : .3));
+  atemUhr += dt;
+}
 function kameraFolgen(dt) {
   if (hand) return;
   kamera += (kameraZiel() - kamera) * (1 - Math.exp(-dt * 2.2));
@@ -289,6 +300,7 @@ function takt(jetzt) {
     offen -= SCHRITT;
   }
   kameraFolgen(dt);
+  schlafen(dt);
   zeichne();
   requestAnimationFrame(takt);
 }
