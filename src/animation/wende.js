@@ -310,6 +310,14 @@ export function wende(sim, { start = 'fern' } = {}) {
     schritt, umdrehen, befehl, hinUndHer,
     get phase() { return phase; }, get dreht() { return dreht(); }, get hin() { return !!hin; },
     get spur() { return weg.pos(s)[1]; },
+    /** Lane and heading (+1 right, -1 left) once the turn under way or
+     * about to start (stopping for it) is done; else those of now. */
+    get ziel() {
+      const spur = weg.pos(s)[1], r = Math.cos(weg.h(s)) >= 0 ? 1 : -1;
+      if (phase === 'anhalten' || phase === 'einblenden') return { spur: -spur, richtung: -r };
+      if (phase === 'dreht' || phase === 'ausblenden') return { spur: weg.pos(Math.max(s, weg.ende))[1], richtung: Math.cos(weg.h(weg.ende)) >= 0 ? 1 : -1 };
+      return { spur, richtung: r };
+    },
     /** Walking speed during a turn (m/s, null = slowest walk). */
     set drehTempo(v) { drehTempo = v; }, get drehTempo() { return drehTempo; },
   };

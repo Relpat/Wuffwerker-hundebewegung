@@ -33,6 +33,13 @@ Patrick: „Das muss ein bisschen zügiger gehen … so ein Energielevel … iso
 - **Spielfeld mehr von oben:** Tiefe mit 22° statt 8° (Spuren auf dem Bildschirm ~180 px auseinander), Horizont höher, Wiese mit Verlauf, Grasbüschel nach hinten kleiner, Büsche vom Horizont bis vorn. Die 3D-Wende wird mit denselben 22° gezeichnet. Lenny selbst bleibt die Seitenansicht (das 2D-Rig hat keine Draufsicht).
 - **Ball immer vorn:** wird nach Lenny gezeichnet, sein Schatten liegt auf seiner Spur.
 
+## Nachtrag 16.12.2026: Spur und Verdeckung
+
+Patrick: „Lenny hebt den Ball auf, der ganz woanders liegt. Die Achse stimmt nicht“ und „der Ball liegt vor Lenny beim Halten“.
+
+- **Spur:** Der Ball landet auf der Spur, auf der Lenny ihn erreicht. Vorher wurde das nur aus „Ball vor oder hinter ihm“ geschätzt. Drehte Lenny sich beim Wurf gerade zur Hand um, galt noch die alte Spur, und nach der Wende lag der Ball oft wieder hinter ihm (zweite Wende, falsche Spur). Jetzt entscheidet das Verhalten beim Loslassen sofort, `wende.ziel` liefert Spur und Richtung nach der laufenden Wende, und eine zweite Wende wird mitgezählt. Prüfung im Browser: 8 Würfe in beide Richtungen, Ballspur = Lennys Spur bei jedem Aufnehmen.
+- **Ball im Maul:** liegt jetzt zwischen den Kiefern. Er sitzt eine halbe Ballbreite vor dem Maulpunkt und wird hinter den Kopf gezeichnet, die Schnauze deckt seine hintere Hälfte. In der 3D-Wende liegt er nur vorn, solange der Kopf zum Betrachter zeigt. Am Boden liegt er hinter Lenny, wenn er auf der hinteren Spur liegt. In der Hand ist er immer vorn.
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.
