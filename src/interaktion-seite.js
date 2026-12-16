@@ -59,15 +59,38 @@ let tween = null; // ball into the mouth: { x, y, t }
 /** The pose as drawn: head lowered (sniffing, picking up). */
 const gezeichnet = () => kopfSenken(pose, out.kopf, { zittern: out.zittern });
 
-/** Mouth on screen (view coordinates). */
+/** Mouth on screen (view coordinates); [2] = its depth Z in the floor plane. */
 function maul() {
   if (bild.d3 > .5) {
     const sk = pose3d(bild.pose3, bild.dreh), n = sk.pos.nose, c = sk.pos.chin;
     const W = zuWelt([n[0] * .55 + c[0] * .45, n[1] * .55 + c[1] * .45, n[2] * .55 + c[2] * .45], bild.w, bild.P, bild.h);
-    return [W[0] + VERSATZ, W[1] + tiefe(W[2])];
+    return [W[0] + VERSATZ, W[1] + tiefe(W[2]), W[2]];
   }
-  const m = maulPunkt(gezeichnet().joints), W = zuWelt([m.x, m.y, 0], bild.w, bild.P, bild.h);
-  return [W[0] + VERSATZ, W[1] + tiefe(W[2])];
+  const J = gezeichnet().joints, m = maulPunkt(J), W = zuWelt([m.x, m.y, 0], bild.w, bild.P, bild.h);
+  return [W[0] + VERSATZ, W[1] + tiefe(W[2]), W[2]];
+}
+/** Where the carried ball sits: held between the jaws, half of it in front
+ * of the muzzle (drawn behind the head, so the muzzle covers the rest). */
+function ballImMaul() {
+  const [x, y, z] = maul();
+  if (bild.d3 > .5) return [x, y, z];
+  const J = gezeichnet().joints, dx = J.nose.x - J.occiput.x, dy = J.nose.y - J.occiput.y, l = Math.hypot(dx, dy) || 1;
+  const k = ball.r * .55 / l, c = Math.cos(bild.h) >= 0 ? 1 : -1;
+  return [x + c * dx * k, y + dy * k, z];
+}
+
+/** Lane Lenny will be on when he gets to the ball at world X `rest`. A turn
+ * ends on the other lane. A turn may be under way already (he turned to face
+ * the hand), and after it the ball may still lie behind him: one more turn. */
+function ankunftsSpur(rest) {
+  if (wd.phase === 'gerade') {
+    const z = hirn.ziel, wendet = z && (z.phase === 'ausholen' || z.phase === 'drehen');
+    return wendet ? -wd.spur : wd.spur;
+  }
+  const { spur, richtung } = wd.ziel;
+  // mouth with the head down is ~100 px ahead of the withers; the turn ends
+  // where it began
+  return richtung * (rest - (bild.P[0] + richtung * 100)) < -45 ? -spur : spur;
 }
 
 // ---- drawing ----------------------------------------------------------------
@@ -131,9 +154,16 @@ function lennySvg() {
 
 function zeichne() {
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" preserveAspectRatio="xMidYMid slice"><style>${lennyBewegung}</style>${HINTERGRUND}`;
-  // the ball is always in front (Patrick 16.12.2026: „verschwindet nicht
-  // hinter Lenny“); its shadow lies on its lane
-  svg += lennySvg() + ballSvg(ball.x, ball.y, ball.zustand !== 'maul');
+  // depth order (Patrick 16.12.2026: the ball must not always be in front):
+  // in the hand it is in front. In the mouth, side view: behind the head, the
+  // muzzle covers its back half (held between the jaws); in a 3D turn in
+  // front only while the head faces the viewer. On the floor: behind him on
+  // the far lane.
+  const imMaul = ball.zustand === 'maul';
+  const hinten = !hand && (imMaul ? (bild.d3 <= .5 || maul()[2] > bild.P[1] - 25) : ballZ > bild.P[1] + 25);
+  if (hinten) svg += ballSvg(ball.x, ball.y, !imMaul);
+  svg += lennySvg();
+  if (!hinten) svg += ballSvg(ball.x, ball.y, !imMaul);
   $('#ia-stage').innerHTML = svg + '</svg>';
   $('#ia-status').textContent = STATUS[out.zustand] || out.zustand;
   $('#ia-laune').style.width = `${Math.round((out.animiert ? 1 : out.aufregung) * 100)}%`;
@@ -181,13 +211,19 @@ function loslassen(e) {
   hand = null;
   wurf = ball.x;
   // the lane: the one Lenny will be on when he gets there (a turn changes lanes)
-  const vorn = Math.cos(bild.h) >= 0 ? 1 : -1;
-  if (Math.hypot(vx, vy) > 350) ball.werfen(vx, vy); else ball.loslassen();
-  const rest = ball.ruhe();
-  const hinter = vorn * (rest - maul()[0]) < 0;
-  ballZ = hirn.animiert ? (hinter ? -wd.spur : wd.spur) : ballZ;
-  ball.boden = BODEN + tiefe(ballZ);
-  hirn.geworfen(ball.ruhe() - VERSATZ, wurf - VERSATZ);
+    if (Math.hypot(vx, vy) > 350) ball.werfen(vx, vy); else ball.loslassen();
+  // a keen Lenny decides at once where he runs (and whether he turns first);
+  // the ball lands on the lane he will be on when he gets there
+  // (the lane changes the floor height and so where the ball comes to rest:
+  // plan twice)
+  for (let i = 0; i < 2; i++) {
+    if (!hirn.geworfen(ball.ruhe() - VERSATZ, wurf - VERSATZ)) break;
+    out = hirn.schritt(bild, 0, { ballLiegt: false, ballX: null, hand: null });
+    const z = ankunftsSpur(ball.ruhe() - VERSATZ);
+    if (i && z !== ballZ) break;
+    ballZ = z;
+    ball.boden = BODEN + tiefe(ballZ);
+  }
 }
 stage.addEventListener('pointerup', loslassen);
 stage.addEventListener('pointercancel', loslassen);
@@ -217,7 +253,7 @@ function takt(jetzt) {
     });
     if (out.ereignis === 'nehmen') tween = { x: ball.x, y: ball.y, t: 0 };
     if (out.traegt && !hand) {
-      const [mx, my] = maul();
+      const [mx, my] = ballImMaul();
       if (tween) {
         tween.t += SCHRITT;
         const k = Math.min(1, tween.t / .2), e = k * k * (3 - 2 * k);
@@ -235,6 +271,6 @@ function takt(jetzt) {
   requestAnimationFrame(takt);
 }
 // ?debug: handles for automated checks (recordings, tests in the browser)
-if (new URLSearchParams(location.search).has('debug')) window.ia = { ball, hirn, sim, wd, maul, kopfPunkt, get bild() { return bild; } };
+if (new URLSearchParams(location.search).has('debug')) window.ia = { ball, hirn, sim, wd, maul, kopfPunkt, get bild() { return bild; }, get ballZ() { return ballZ; } };
 zeichne();
 requestAnimationFrame(takt);
