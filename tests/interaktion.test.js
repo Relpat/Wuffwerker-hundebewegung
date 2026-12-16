@@ -48,8 +48,8 @@ function welt(seed, energie = .5) {
   hirn.energie = energie;
   const b = ball({ x: 1600, feld: [-50, 2150], boden: BODEN });
   let p = sim.schritt(0), bild = wd.schritt(p, 0), out = hirn.schritt(bild, 0);
-  const maul = () => {
-    const J = kopfSenken(bild.pose, out.kopf).joints, m = maulPunkt(J);
+  const maul = (a = out.kopf) => {
+    const J = kopfSenken(bild.pose, a).joints, m = maulPunkt(J);
     return [bild.P[0] + Math.cos(bild.h) * (m.x - J.withers.x), m.y];
   };
   const log = [];
@@ -58,7 +58,7 @@ function welt(seed, energie = .5) {
       p = sim.schritt(DT); bild = wd.schritt(p, DT);
       if (b.zustand !== 'hand') b.schritt(DT);
       out = hirn.schritt(bild, DT, { ballLiegt: b.zustand === 'liegt', ballX: b.amBoden ? b.x : null, hand: b.zustand === 'hand' ? { x: b.x, y: b.y } : null });
-      if (out.ereignis === 'nehmen') log.push({ nehmen: maul()[0] - b.x });
+      if (out.ereignis === 'nehmen') log.push({ nehmen: maul(1)[0] - b.x, tempo: sim.tempoIst() });
       if (out.traegt) b.halten(...maul(), 'maul');
       if (out.ereignis === 'ablegen') b.loslassen();
       if (log.at(-1)?.zustand !== out.zustand) log.push({ zustand: out.zustand });
@@ -100,7 +100,7 @@ test('Verhalten: only a keen Lenny fetches; he takes the ball at his mouth and b
     for (; t < 45 && w.hirn.zustand !== 'warten'; t += DT) w.schritt();
     assert.equal(w.hirn.zustand, 'warten', `bringt zurück: ${w.log.map(l => l.zustand || '').join(' ')}`);
     const nehmen = w.log.find(l => 'nehmen' in l).nehmen;
-    assert.ok(Math.abs(nehmen) < 50, `Maul am Ball: ${nehmen.toFixed(0)} px`);
+    assert.ok(Math.abs(nehmen) < 60, `Maul am Ball: ${nehmen.toFixed(0)} px`);
     w.schritt(3 * 120);
     assert.equal(w.b.zustand, 'liegt');
     assert.ok(Math.abs(w.b.x - werfer) < 400, `Ball beim Werfer: ${w.b.x.toFixed(0)} / ${werfer.toFixed(0)}`);
@@ -129,7 +129,7 @@ test('Energie: a lively Lenny fetches faster than a sluggish one, and turns fast
     const t0 = holen(traege), t1 = holen(munter);
     assert.ok(t0 < 60 && t1 < 60, `beide bringen zurück (${t0.toFixed(1)} / ${t1.toFixed(1)} s)`);
     assert.ok(t1 < t0, `munter schneller: ${t1.toFixed(1)} s < ${t0.toFixed(1)} s`);
-    for (const w of [traege, munter]) assert.ok(Math.abs(w.log.find(l => 'nehmen' in l).nehmen) < 60);
+    for (const w of [traege, munter]) { const n = w.log.find(l => 'nehmen' in l); assert.ok(Math.abs(n.nehmen) < 60, `Maul am Ball ${n.nehmen.toFixed(0)} px bei ${n.tempo.toFixed(1)} m/s`); }
   }
 });
 

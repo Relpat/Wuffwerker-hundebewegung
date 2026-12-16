@@ -32,7 +32,7 @@
  * × v, more while speeding up); Lenny gives the stop command that far ahead
  * and, if he stopped short, creeps on at the slowest walk.
  */
-import { PX_PRO_M } from './simulation.js';
+import { PX_PRO_M, GAENGE } from './simulation.js';
 import { FRONT, solveFrontPad } from '../skeleton/limbs.js';
 
 export const VERHALTEN = Object.freeze({
@@ -64,6 +64,9 @@ export const VERHALTEN = Object.freeze({
   /** A spot closer than this behind the mouth (px, plus the stop out of
    * the turn): walk on first, then turn. */
   bogen: 450,
+  /** On-the-run pick-up: head starts down this long (s) before the ball;
+   * the ball is taken within this many px; speed near the ball (m/s). */
+  senkZeit: .5, greifen: 40, aufnahmeTempo: 2.6,
   /** Lenny stops this far (px) in front of the thrower's spot. */
   bringAbstand: 160,
 });
@@ -127,6 +130,23 @@ export function kopfSenken(pose, a, { zittern = 0 } = {}) {
   return { ...pose, joints: J };
 }
 
+/** Head pitch towards a point (deg, + = down, - = up): the neck swings about
+ * its root (60 %), the head about the occiput (40 %). Used for watching the
+ * ball (Patrick 16.12.2026: „der Kopf muss immer Richtung Ball zeigen“). */
+export function kopfNeigen(pose, grad) {
+  if (!grad) return pose;
+  const J = { ...pose.joints }, D = Math.PI / 180;
+  const um = (p, o, w) => { const c = Math.cos(w), s = Math.sin(w), dx = p.x - o.x, dy = p.y - o.y; return { x: o.x + dx * c - dy * s, y: o.y + dx * s + dy * c }; };
+  const wurzel = { x: J.neckBase.x + (J.manubrium.x - J.neckBase.x) * .5, y: J.neckBase.y + (J.manubrium.y - J.neckBase.y) * .5 };
+  for (const n of HALS) J[n] = um(J[n], wurzel, grad * .6 * D);
+  for (const n of SCHAEDEL) J[n] = um(J[n], J.occiput, grad * .4 * D);
+  return { ...pose, joints: J };
+}
+/** Neutral direction occiput → nose (deg below the horizontal). */
+const KOPF_GRUND = Math.atan2(27, 108) * 180 / Math.PI;
+/** States in which he watches the ball (when it is not in his mouth). */
+const FIXIEREN = new Set(['neugierig', 'bereit', 'jagen', 'warten']);
+
 /** Mouth point (rig coordinates): front of the lower jaw. */
 export const maulPunkt = J => ({ x: J.nose.x * .55 + J.chin.x * .45, y: J.nose.y * .55 + J.chin.y * .45 });
 
@@ -141,6 +161,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   const mal = ([a, b], k) => [a * k, b * k];
   let zustand = 'stehen', uhr = 0, dauer = 1, kopf = 0, kopfZiel = 0, zittern = 0;
   let aufregung = 0, animiert = false, traegt = false, ziel = null, zuletzt = null, ruheUhr = 0;
+  let neigen = 0, vorn = 0; // head pitch towards the ball (deg), profile view 0 … 1
   let wurf = null; // { ballX, werferX }
   let ereignis = null; // what the page has to do now: 'nehmen' | 'ablegen'
   const [L, R] = feld;
@@ -160,8 +181,10 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     const J = kopfSenken(b.pose, 1).joints;
     return b.P[0] + Math.cos(b.h) * (maulPunkt(J).x - J.withers.x);
   }
-  function geheZu(X, { maul = false, gang = null, tempo = null } = {}) {
-    ziel = { X, maul, gang, tempo, phase: 'start', versuche: 0, fehler: null };
+  /** `durch`: run on over the spot (picking the ball up on the run); the
+   * brain stops him itself. */
+  function geheZu(X, { maul = false, gang = null, tempo = null, durch = false } = {}) {
+    ziel = { X, maul, gang, tempo, durch, phase: 'start', versuche: 0, fehler: null };
   }
   function fahre(b) {
     const z = ziel;
@@ -196,6 +219,11 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     }
     if (z.phase === 'laeuft') {
       const v = sim.tempoIst() * PX_PRO_M;
+      if (z.durch) {
+        // over the spot without the ball: stop, then come back
+        if (rest < -80) { wd.befehl('stand'); z.phase = 'halt'; z.durch = false; }
+        return;
+      }
       if (rest <= V.stopK[z.g] * v + 10) { wd.befehl('stand'); z.phase = 'halt'; }
       return;
     }
@@ -204,6 +232,8 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       // stopped short: creep on (at most twice); overshot a little: the
       // head reaches back (the page lifts the ball the rest of the way)
       if (rest > V.toleranz && z.versuche < 2) { z.versuche++; z.phase = 'start'; }
+      // far past it (ran over the spot): turn and come back
+      else if (rest < -120) z.phase = 'start';
       else z.phase = 'da';
     }
   }
@@ -254,7 +284,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function genommen() {
     if (traegt) traegt = false;
     wurf = null;
-    if (animiert && ['jagen', 'aufnehmen', 'bringen', 'ablegen'].includes(zustand)) { setze('bereit'); ziel = null; if (sim.befohlen !== 'sitz') wd.befehl('stand'); }
+    if (animiert && ['jagen', 'aufnehmen', 'abbremsen', 'bringen', 'ablegen'].includes(zustand)) { setze('bereit'); ziel = null; if (sim.befohlen !== 'sitz') wd.befehl('stand'); }
   }
   /** The ball left the hand: `ballX` where it will lie, `werferX` where the
    * hand let go. Only a keen Lenny runs after it. */
@@ -262,12 +292,12 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     if (!animiert) return false;
     wurf = { ballX, werferX };
     setze('jagen');
-    geheZu(ballX, { maul: true, gang: E.jagen.gang, tempo: E.jagen.tempo });
+    geheZu(ballX, { maul: true, gang: E.jagen.gang, tempo: E.jagen.tempo, durch: true });
     return true;
   }
 
   // ---- one step -----------------------------------------------------------
-  function schritt(b, dt, { ballLiegt = true, ballX = null, hand = null } = {}) {
+  function schritt(b, dt, { ballLiegt = true, ballX = null, hand = null, ball = null } = {}) {
     uhr += dt; ereignis = null;
     if (!animiert && zustand !== 'neugierig') aufregung = Math.max(0, aufregung - V.abklingen * dt);
     fahre(b);
@@ -308,23 +338,42 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         if (!hand && uhr > E.warten) beruhigen(b);
         break;
       }
-      case 'jagen':
+      case 'jagen': {
         kopfZiel = 0;
         if (wurf && ballX !== null && Math.abs(ballX - wurf.ballX) > 30 && ziel && ziel.phase !== 'da') { wurf.ballX = ballX; ziel.X = ballX; }
+        // Picking up on the run (Patrick 16.12.2026: „beim Laufen nimmt er
+        // den Ball auf und bleibt stehen und dreht sich um“): the head goes
+        // down as the mouth nears the ball, he takes it in passing, then brakes.
+        // the ball still in the air and he is nearly there: stop at the spot
+        // and wait for it (else he runs under it and has to turn back)
+        if (ziel?.durch && ziel.phase === 'laeuft' && ballX === null) {
+          const v = sim.tempoIst() * PX_PRO_M, rest = richtung(b) * (ziel.X - istX(b, true));
+          if (rest < V.stopK[ziel.g] * v + 60) ziel.durch = false;
+        }
+        if (ziel?.durch && ziel.phase === 'laeuft' && ballX !== null) {
+          const v = sim.tempoIst() * PX_PRO_M, rest = richtung(b) * (ziel.X - istX(b, true));
+          // not faster than a run near the ball
+          if (rest < V.kurz.run && sim.befohlen === 'gallop') { sim.tempo('run', V.aufnahmeTempo); wd.befehl('run'); }
+          if (rest < V.senkZeit * v + 80) kopfZiel = 1;
+          if (kopf > .8 && Math.abs(rest) < V.greifen) {
+            traegt = true; ereignis = 'nehmen'; wd.befehl('stand'); setze('abbremsen'); ziel = null;
+            break;
+          }
+        }
         if (angekommen() && ballLiegt) { setze('aufnehmen'); }
         else if (angekommen() && ballX !== null) { geheZu(ballX, { maul: true }); }
+        break;
+      }
+      case 'abbremsen':
+        // ball in the mouth: brake, head up, then bring it back
+        kopfZiel = 0;
+        if (sim.steht) zurueckBringen(b);
         break;
       case 'aufnehmen': {
         const [ab, halt, auf] = V.aufnehmen.map(x => x * E.aufnehmen);
         kopfZiel = uhr < ab + halt ? 1 : 0;
         if (!traegt && uhr >= ab) { traegt = true; ereignis = 'nehmen'; }
-        if (uhr >= ab + halt + auf) {
-          setze('bringen');
-          const werfer = clamp(wurf?.werferX ?? b.P[0], L + V.rand * .6, R - V.rand * .6);
-          // stop in front of the thrower, on the side he comes from
-          const seite = Math.sign(b.P[0] - werfer) || 1;
-          geheZu(werfer + seite * V.bringAbstand, { maul: true, gang: E.bringen.gang, tempo: E.bringen.tempo });
-        }
+        if (uhr >= ab + halt + auf) zurueckBringen(b);
         break;
       }
       case 'bringen':
@@ -344,12 +393,30 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         break;
     }
     // the head moves only while he stands on four paws and goes straight
-    const darf = sim.steht && sim.haltung === 'stand' && !wd.dreht && wd.phase === 'gerade';
+    // also on the run (picking up in passing), but not in a turn or a pose
+    const darf = !wd.dreht && wd.phase === 'gerade' && (sim.befohlen === 'stand' || GAENGE.includes(sim.befohlen)) && (sim.steht ? sim.haltung === 'stand' : true);
     const soll = darf ? clamp(kopfZiel, 0, 1) : 0;
     const d = V.kopfTempo / E.aufnehmen * dt;
     kopf = kopf < soll ? Math.min(soll, kopf + d) : Math.max(soll, kopf - d);
     ruheUhr = sim.steht ? ruheUhr + dt : 0;
-    return { kopf, zittern: kopf > .3 ? zittern : 0, traegt, zustand, aufregung, animiert, ereignis };
+    // watching the ball: the head points at it while it is ahead of him
+    let nSoll = 0, vSoll = 0;
+    if (ball && FIXIEREN.has(zustand) && !traegt && !wd.dreht && wd.phase === 'gerade') {
+      const J = b.pose.joints, r = richtung(b);
+      const dx = r * (ball.x - (b.P[0] + r * (J.occiput.x - J.withers.x))), dy = ball.y - J.occiput.y;
+      if (dx > -40) { nSoll = clamp(Math.atan2(dy, Math.max(dx, 90)) * 180 / Math.PI - KOPF_GRUND, -40, 45); vSoll = 1; }
+    }
+    // soft (a critically damped follow, ~0.2 s), and not while the head is down
+    const f = 1 - Math.exp(-dt * 9);
+    neigen += (nSoll * (1 - kopf) - neigen) * f; vorn += (vSoll - vorn) * f;
+    return { kopf, zittern: kopf > .3 ? zittern : 0, traegt, zustand, aufregung, animiert, ereignis, neigen, vorn };
+  }
+  function zurueckBringen(b) {
+    setze('bringen');
+    const werfer = clamp(wurf?.werferX ?? b.P[0], L + V.rand * .6, R - V.rand * .6);
+    // stop in front of the thrower, on the side he comes from
+    const seite = Math.sign(b.P[0] - werfer) || 1;
+    geheZu(werfer + seite * V.bringAbstand, { maul: true, gang: E.bringen.gang, tempo: E.bringen.tempo });
   }
   function beruhigen(b) { animiert = false; aufregung = 0; bummeln(b); }
 

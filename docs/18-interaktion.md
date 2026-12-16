@@ -40,9 +40,18 @@ Patrick: „Lenny hebt den Ball auf, der ganz woanders liegt. Die Achse stimmt n
 - **Spur:** Der Ball landet auf der Spur, auf der Lenny ihn erreicht. Vorher wurde das nur aus „Ball vor oder hinter ihm“ geschätzt. Drehte Lenny sich beim Wurf gerade zur Hand um, galt noch die alte Spur, und nach der Wende lag der Ball oft wieder hinter ihm (zweite Wende, falsche Spur). Jetzt entscheidet das Verhalten beim Loslassen sofort, `wende.ziel` liefert Spur und Richtung nach der laufenden Wende, und eine zweite Wende wird mitgezählt. Prüfung im Browser: 8 Würfe in beide Richtungen, Ballspur = Lennys Spur bei jedem Aufnehmen.
 - **Ball im Maul:** liegt jetzt zwischen den Kiefern. Er sitzt eine halbe Ballbreite vor dem Maulpunkt und wird hinter den Kopf gezeichnet, die Schnauze deckt seine hintere Hälfte. In der 3D-Wende liegt er nur vorn, solange der Kopf zum Betrachter zeigt. Am Boden liegt er hinter Lenny, wenn er auf der hinteren Spur liegt. In der Hand ist er immer vorn.
 
+## Nachtrag 16.12.2026: Blick, Aufnehmen im Lauf, größeres Feld
+
+Patrick: „Der Kopf muss immer Richtung Ball zeigen … beim Laufen nimmt er den Ball auf und bleibt stehen und dreht sich um … Spielfeld größer, mit Scrollen“.
+
+- **Ball fixieren:** In den Zuständen neugierig, bereit, jagen und warten neigt sich der Kopf zum Ball (`kopfNeigen`, Hals 60 %, Kopf 40 %, −40…45°, geglättet). Bei Ball über dem Kopf schaut er hoch, beim Rollen folgt er ihm.
+- **Aufnehmen im Lauf:** Kurz vor dem Ball wechselt Galopp auf Laufen (2,6 m/s). Der Kopf senkt sich rechtzeitig (Rest < 0,5·v + 80 px), Lenny greift im Vorbeilaufen, auch einen noch rollenden Ball. Dann Zustand `abbremsen` (Status „hat den Ball!“), Anhalten, Wende, Zurückbringen. Fliegt der Ball noch, wartet er darunter.
+- **Spielfeld 6000 px (~10 m)**, Bildausschnitt 3000 px. Die Kamera folgt Lenny weich; fliegt oder rollt der Ball, zeigt sie Lenny und Ball zusammen. Solange die Hand den Ball hält, steht die Kamera still.
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.
 - Eine Wende dauert je nach Energie 2,7 bis 5 s.
+- Zweiter Hund: noch nicht umgesetzt.
 - Beim Aufnehmen gleitet der Ball das letzte Stück (bis ~8 cm) ins Maul.
 - `?debug` an der URL legt `window.ia` für Aufnahmen und Prüfungen an.

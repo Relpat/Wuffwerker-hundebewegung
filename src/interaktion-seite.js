@@ -12,20 +12,23 @@ import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { wende, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
 import { layers3d, zeichne3d } from './3d/render3d.js';
 import { pose3d } from './3d/skeleton3d.js';
-import { verhalten, kopfSenken, maulPunkt } from './animation/verhalten.js';
+import { verhalten, kopfSenken, kopfNeigen, maulPunkt } from './animation/verhalten.js';
 import { ball as neuerBall, BALL } from './animation/ball.js';
 import './style.css';
 
 const $ = s => document.querySelector(s);
 // Field about 5 m wide (3000 px), Lenny about a sixth of it.
-const BREITE = 3000, VIEW = [0, -330, BREITE, 1300];
+// Patrick 16.12.2026: „das Spielfeld noch ein bisschen größer, meinetwegen
+// mit Scrollen“: the meadow is 6000 px (≈ 10 m), the view 3000 px wide; the
+// camera follows Lenny (and the ball while it flies or rolls).
+const FELD = 6000, BREITE = 3000, VIEW = [0, -330, BREITE, 1300];
 const BODEN = JOINTS.hindPaw[1];
 // The simulation starts with the withers at X = 550: shift the world so he
 // starts left of the middle.
-const VERSATZ = 450;
+const VERSATZ = 2200;
 // The ball bounces off the bushes at the sides; Lenny keeps further in
 // (a turn swings him some 300 px past where he stops).
-const BALL_FELD = [400, BREITE - 400];
+const BALL_FELD = [400, FELD - 400];
 // More from above than the simulation (Patrick 16.12.2026: „isometrischer“):
 // the two lanes lie further apart on screen, more meadow is in view. The 3D
 // Lenny of a turn is drawn from the same angle.
@@ -36,12 +39,12 @@ const tiefe = Z => SIN_P * (SPUR / 2 - Z);
 const STATUS = {
   bummeln: 'läuft herum', schnuppern: 'schnuppert', liegen: 'ruht sich aus', stehen: 'schaut sich um',
   neugierig: 'schaut neugierig', bereit: 'will spielen!', jagen: 'rennt dem Ball nach', aufnehmen: 'nimmt den Ball',
-  bringen: 'bringt den Ball', ablegen: 'legt den Ball ab', warten: 'wartet auf den nächsten Wurf',
+  abbremsen: 'hat den Ball!', bringen: 'bringt den Ball', ablegen: 'legt den Ball ab', warten: 'wartet auf den nächsten Wurf',
 };
 
 const sim = simulation({ start: 'stand', antrieb: 'kraft' });
 const wd = wende(sim);
-const hirn = verhalten(sim, wd, { feld: [-VERSATZ, BREITE - VERSATZ] });
+const hirn = verhalten(sim, wd, { feld: [-VERSATZ, FELD - VERSATZ] });
 // Energy level (Patrick 16.12.2026): slider, kept on this device
 const ENERGIE_KEY = 'wuffwerker-energie';
 const energieRegler = $('#ia-energie');
@@ -51,13 +54,13 @@ energieRegler.addEventListener('input', () => { hirn.energie = Number(energieReg
 let pose = sim.schritt(0), bild = wd.schritt(pose, 0), out = hirn.schritt(bild, 0);
 // The ball lies on the near lane, right of Lenny.
 let ballZ = -SPUR / 2;
-const ball = neuerBall({ x: 2050, feld: BALL_FELD, boden: BODEN + tiefe(ballZ) });
+const ball = neuerBall({ x: 3500, feld: BALL_FELD, boden: BODEN + tiefe(ballZ) });
 let hand = null; // { id, proben: [[t, x, y]] }
 let wurf = null; // where the hand let go (screen x)
 let tween = null; // ball into the mouth: { x, y, t }
 
 /** The pose as drawn: head lowered (sniffing, picking up). */
-const gezeichnet = () => kopfSenken(pose, out.kopf, { zittern: out.zittern });
+const gezeichnet = () => kopfNeigen(kopfSenken(pose, out.kopf, { zittern: out.zittern }), out.neigen || 0);
 
 /** Mouth on screen (view coordinates); [2] = its depth Z in the floor plane. */
 function maul() {
@@ -102,10 +105,10 @@ function busch(x, y, s, i) {
 }
 /** Static background, built once. */
 const HINTERGRUND = (() => {
-  const [vx, vy, vw, vh] = VIEW, hor = BODEN - 170, unten = vy + vh;
+  const [vx, vy, , vh] = VIEW, vw = FELD, hor = BODEN - 170, unten = vy + vh;
   let s = `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="#FBF6EE"/>`;
   // far trees and a hedge line on the horizon
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 18; i++) {
     const x = 120 + i * 350 + zufall(i, 1) * 110, h = 250 + zufall(i, 2) * 110, k = 70 + zufall(i, 3) * 30;
     s += `<path d="M${x - 7} ${hor} L${x - 4} ${hor - h + k} L${x + 4} ${hor - h + k} L${x + 8} ${hor} Z" fill="#D2C3A8"/>`;
     for (let j = 0; j < 5; j++) s += `<circle cx="${(x + Math.cos(j * 1.3 + i) * k * .5).toFixed(1)}" cy="${(hor - h + k * .5 + Math.sin(j * 1.3 + i) * k * .35).toFixed(1)}" r="${(k * (.45 + zufall(i, 4 + j) * .2)).toFixed(1)}" fill="${j % 2 ? '#DFE5C8' : '#D7DEBD'}"/>`;
@@ -115,7 +118,7 @@ const HINTERGRUND = (() => {
   s += `<defs><linearGradient id="ia-wiese" x1="0" y1="${hor}" x2="0" y2="${unten}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EEE8D2"/><stop offset="1" stop-color="#E0D7BA"/></linearGradient></defs>`;
   s += `<rect x="${vx}" y="${hor}" width="${vw}" height="${unten - hor}" fill="url(#ia-wiese)"/>`;
   // grass tufts: smaller towards the horizon
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 180; i++) {
     const t = zufall(i, 8), y = hor + 10 + t * t * (unten - hor - 20), x = zufall(i, 7) * vw, k = .5 + t;
     s += `<path d="M${x.toFixed(0)} ${y.toFixed(0)} l${(6 * k).toFixed(1)} ${(-16 * k).toFixed(1)} l${(4 * k).toFixed(1)} ${(14 * k).toFixed(1)} l${(5 * k).toFixed(1)} ${(-12 * k).toFixed(1)} l${(3 * k).toFixed(1)} ${(14 * k).toFixed(1)} Z" fill="#CFC9A6" opacity=".8"/>`;
   }
@@ -140,7 +143,8 @@ function lennySvg() {
   const lage = b.gespiegelt ? `translate(${X} ${dy}) scale(-1 1) translate(${-b.w[0]} 0)` : `translate(${(b.P[0] + VERSATZ - b.w[0]).toFixed(1)} ${dy})`;
   const p = gezeichnet(), p2 = b.gespiegelt ? seitenTausch(p) : p;
   // head down = profile (looks at the floor), keen = looks at the person
-  const blick = Math.max(w.blick, Math.min(1, out.kopf * 2));
+  // profile while he watches the ball ahead or has the head down
+  const blick = Math.max(w.blick, Math.min(1, out.kopf * 2), out.vorn || 0);
   let s = '';
   if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia' }) + '</g>';
   if (b.d3 > 0) {
@@ -153,7 +157,7 @@ function lennySvg() {
 }
 
 function zeichne() {
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" preserveAspectRatio="xMidYMid slice"><style>${lennyBewegung}</style>${HINTERGRUND}`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${kamera.toFixed(1)} ${VIEW[1]} ${BREITE} ${VIEW[3]}" preserveAspectRatio="xMidYMid slice"><style>${lennyBewegung}</style>${HINTERGRUND}`;
   // depth order (Patrick 16.12.2026: the ball must not always be in front):
   // in the hand it is in front. In the mouth, side view: behind the head, the
   // muzzle covers its back half (held between the jaws); in a 3D turn in
@@ -239,6 +243,21 @@ function kopfPunkt() {
 // ---- loop ---------------------------------------------------------------------
 let letzte = 0, offen = 0;
 const SCHRITT = 1 / 120;
+
+/** Camera: follows Lenny; while the ball flies or rolls it frames both (as
+ * far as they fit). It holds still while the ball is in the hand, so the
+ * field does not slide away under the finger. */
+function kameraZiel() {
+  const lenny = bild.P[0] + VERSATZ;
+  let mitte = lenny;
+  if (!hand && ball.zustand !== 'maul') mitte = Math.max(lenny - BREITE * .35, Math.min(lenny + BREITE * .35, (lenny + ball.x) / 2));
+  return Math.max(0, Math.min(FELD - BREITE, mitte - BREITE / 2));
+}
+let kamera = kameraZiel();
+function kameraFolgen(dt) {
+  if (hand) return;
+  kamera += (kameraZiel() - kamera) * (1 - Math.exp(-dt * 2.2));
+}
 function takt(jetzt) {
   const dt = letzte ? Math.min((jetzt - letzte) / 1000, .05) : 0;
   letzte = jetzt;
@@ -250,13 +269,15 @@ function takt(jetzt) {
     out = hirn.schritt(bild, SCHRITT, {
       ballLiegt: liegt, ballX: ball.amBoden ? ball.x - VERSATZ : null,
       hand: hand ? { x: ball.x - VERSATZ, y: ball.y } : null,
+      // where he looks: the ball in his frame (height without the lane depth)
+      ball: ball.zustand === 'maul' ? null : { x: ball.x - VERSATZ, y: ball.y - (hand ? tiefe(bild.P[1]) : tiefe(ballZ)) },
     });
-    if (out.ereignis === 'nehmen') tween = { x: ball.x, y: ball.y, t: 0 };
+    if (out.ereignis === 'nehmen') tween = { x: ball.x, y: ball.y, t: 0, dauer: sim.steht ? .2 : .1 };
     if (out.traegt && !hand) {
       const [mx, my] = ballImMaul();
       if (tween) {
         tween.t += SCHRITT;
-        const k = Math.min(1, tween.t / .2), e = k * k * (3 - 2 * k);
+        const k = Math.min(1, tween.t / tween.dauer), e = k * k * (3 - 2 * k);
         ball.halten(tween.x + (mx - tween.x) * e, tween.y + (my - tween.y) * e, 'maul');
         if (k >= 1) tween = null;
       } else ball.halten(mx, my, 'maul');
@@ -267,6 +288,7 @@ function takt(jetzt) {
     }
     offen -= SCHRITT;
   }
+  kameraFolgen(dt);
   zeichne();
   requestAnimationFrame(takt);
 }
