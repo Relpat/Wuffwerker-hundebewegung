@@ -14,7 +14,7 @@
  * States
  *   bummeln     walks to a spot somewhere in the field
  *   schnuppern  stands there, nose to the ground
- *   liegen      lies down for a while, then gets up and walks on
+ *   liegen      lies down and sleeps for a while (Patrick: Ausruhen = schlafen), then gets up and walks on
  *   stehen      a short pause, looking around
  *   neugierig   a ball is waved near him: stops and watches; waving more
  *               makes him keen (aufregung 0 → 1)
@@ -54,7 +54,7 @@ export const VERHALTEN = Object.freeze({
   /** Wandering: at least this far (px) to the next spot. */
   mindestWeg: 450,
   /** Durations (s) [min, max]. */
-  schnuppern: [2.5, 5], liegen: [6, 12], stehen: [1.2, 2.8], warten: 15, neugierig: 3,
+  schnuppern: [2.5, 5], liegen: [15, 28], stehen: [1.2, 2.8], warten: 15, neugierig: 3,
   /** px of waving near the face for full keenness; loss per second. */
   wedelWeg: 900, abklingen: .2,
   /** Head lowering: speed (share per s); sniff wiggle. */
@@ -97,6 +97,8 @@ export function nachEnergie(e) {
   };
 }
 
+/** Sleeping poses (Patrick 16.12.2026: Ausruhen = schlafen; head between or on the paws, curled up). */
+export const SCHLAF = Object.freeze(['schlafen', 'schlafenPfote', 'eingerollt']);
 export const KOPF = Object.freeze({ vorn: 14, hals: 62, kopf: 18 });
 const HALS = ['neckBase', 'neckMid', 'occiput', 'nose', 'jaw', 'chin'], SCHAEDEL = ['nose', 'jaw', 'chin'];
 const HINTEN = new Set(['hip', 'stifle', 'hock', 'hindPaw', 'hindToe', 'farHip', 'farStifle', 'farHock', 'farHindPaw', 'farHindToe']);
@@ -192,6 +194,9 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     if (wd.dreht || wd.phase === 'anhalten') { z.phase = 'drehen'; return; }
     const rest = richtung(b) * (z.X - istX(b, z.maul));
     if (z.phase === 'drehen') z.phase = 'start';
+    // asleep or still getting up from it: first on his feet, then plan
+    // (while lying the mouth sits far ahead between the paws)
+    if (z.phase === 'start' && SCHLAF.includes(b.pose?.preset)) { if (sim.befohlen !== 'stand') wd.befehl('stand'); return; }
     if (z.phase === 'start') {
       if (rest < -V.toleranz) {
         // behind him. A turn is a half circle that ends where it began, but
@@ -231,6 +236,9 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       z.fehler = rest;
       // stopped short: creep on (at most twice); overshot a little: the
       // head reaches back (the page lifts the ball the rest of the way)
+      // stopped short of the ball (it was still in the air): walk on and
+      // take it in passing instead of creeping up in small steps
+      if (rest > V.toleranz && z.nachgreifen) { Object.assign(z, { phase: 'start', gang: 'walk', tempo: .8, durch: true, nachgreifen: false }); return; }
       if (rest > V.toleranz && z.versuche < 2) { z.versuche++; z.phase = 'start'; }
       // far past it (ran over the spot): turn and come back
       else if (rest < -120) z.phase = 'start';
@@ -265,7 +273,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function danachBummeln() {
     const r = zufall();
     if (r < .45) { setze('schnuppern', zwischen(mal(V.schnuppern, E.dauer), zufall)); return; }
-    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl('platz'); return; }
+    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl(SCHLAF[Math.floor(zufall() * SCHLAF.length)]); return; }
     setze('stehen', zwischen(mal(V.stehen, E.dauer), zufall));
   }
 
@@ -292,7 +300,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
     if (!animiert) return false;
     wurf = { ballX, werferX };
     setze('jagen');
-    geheZu(ballX, { maul: true, gang: E.jagen.gang, tempo: E.jagen.tempo, durch: true });
+    geheZu(ballX, { maul: true, gang: E.jagen.gang, tempo: E.jagen.tempo, durch: true }); ziel.nachgreifen = true;
     return true;
   }
 
@@ -329,7 +337,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
       case 'bereit': {
         kopfZiel = 0;
         // keen: on his feet (or sitting), facing the ball in the hand
-        if (sim.befohlen === 'platz') wd.befehl('stand');
+        if (sim.befohlen === 'platz' || SCHLAF.includes(sim.befohlen)) wd.befehl('stand');
         if (hand && !wd.dreht && wd.phase === 'gerade' && sim.steht) {
           const kopfX = b.P[0] + Math.cos(b.h) * 200;
           if (richtung(b) * (hand.x - kopfX) < -250) wende_();
@@ -344,11 +352,12 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
         // Picking up on the run (Patrick 16.12.2026: „beim Laufen nimmt er
         // den Ball auf und bleibt stehen und dreht sich um“): the head goes
         // down as the mouth nears the ball, he takes it in passing, then brakes.
-        // the ball still in the air and he is nearly there: stop at the spot
-        // and wait for it (else he runs under it and has to turn back)
+        // the ball still in the air and he is nearly there: slow down and
+        // let it land (else he runs under it and has to turn back)
         if (ziel?.durch && ziel.phase === 'laeuft' && ballX === null) {
           const v = sim.tempoIst() * PX_PRO_M, rest = richtung(b) * (ziel.X - istX(b, true));
-          if (rest < V.stopK[ziel.g] * v + 60) ziel.durch = false;
+          // slow to a walk, not a full stop: he takes it once it lies
+          if (rest < V.stopK[ziel.g] * v + 60 && ziel.g !== 'walk') { ziel.g = 'walk'; sim.tempo('walk', .8); wd.befehl('walk'); }
         }
         if (ziel?.durch && ziel.phase === 'laeuft' && ballX !== null) {
           const v = sim.tempoIst() * PX_PRO_M, rest = richtung(b) * (ziel.X - istX(b, true));

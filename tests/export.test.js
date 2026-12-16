@@ -6,7 +6,7 @@ import { MOMENTE } from '../src/poses/momente.js';
 
 test('Baukasten export: every preset, plain data, both coats', () => {
   const e = exportPosen();
-  assert.deepEqual(Object.keys(e.posen), [...Object.keys(PRESETS), ...Object.keys(MOMENTE)]);
+  assert.deepEqual(Object.keys(e.posen), [...Object.keys(PRESETS).filter(n => !PRESETS[n].nur3d), ...Object.keys(MOMENTE)]);
   assert.ok(e.massstab > 0 && e.kopfFaktor >= 1 && e.ursprung.length === 2);
   assert.ok(e.farben.lenny.fell && e.farben.dunkel.fell);
   for (const [n, p] of Object.entries(e.posen)) {

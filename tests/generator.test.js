@@ -95,6 +95,9 @@ test('one closed outline without crossings at every step of every preset', () =>
   const R = CONTOUR_REGIONS, cmdOf = [];
   CONTOUR.forEach((c, i) => { for (let q = 0; q < (c[0] === 'C' ? 6 : c[0] === 'Z' ? 0 : 1); q++) cmdOf.push(i); });
   const kopfHals = i => cmdOf[i] >= R.head[0] && cmdOf[i] <= R.throat[1], arm = i => cmdOf[i] >= R.front[0] && cmdOf[i] <= R.front[1];
+  // Asleep the tail lies on the floor beside the stretched hind leg (ruteAmBoden).
+  const in_ = (i, r) => cmdOf[i] >= R[r][0] && cmdOf[i] <= R[r][1];
+  const rute = i => in_(i, 'tail') || in_(i, 'tailUnder'), bein = i => in_(i, 'hind');
   for (const n of NAMES) for (let s = 0; s <= 10; s++) {
     const p = pose(n, s / 10);
     const cmds = contourAt(p);
@@ -103,6 +106,7 @@ test('one closed outline without crossings at every step of every preset', () =>
     for (let i = 0; i < pts.length; i++) for (let k = i + 2; k < pts.length; k++) {
       if (i === 0 && k === pts.length - 1) continue;
       if (p.render.beinVorKopf && kopfHals(i) && arm(k)) continue;
+      if (p.render.ruteAmBoden && ((rute(i) && bein(k)) || (bein(i) && rute(k)))) continue;
       assert.equal(crosses(pts[i], pts[(i + 1) % pts.length], pts[k], pts[(k + 1) % pts.length]), false, `${n} ${s / 10}: ${i}/${k}`);
     }
   }

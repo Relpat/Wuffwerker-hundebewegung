@@ -10,7 +10,7 @@ Patrick (16.12.2026): Bereich „Interaktion“ im Querformat. Lenny etwas klein
 
 - **Spielfeld:** etwa 5 m breit (3000 px), feste Kamera, Seitenansicht wie die Simulation (2D, während einer Wende 3D). Kraft-Rumpf an.
 - **Verhalten** (`verhalten.js`): eine Zustandsmaschine über Simulation und Wende. Sie gibt nur die Befehle, die es auch als Knöpfe gibt (Gangart, Tempo, Stehen, Sitz, Platz, Umdrehen), dazu den Kopf.
-  - Allein: bummeln (Gehen 0,6–1,0 m/s zu einem Zufallsziel), danach schnuppern (2,5–5 s), liegen (Platz 6–12 s) oder kurz stehen.
+  - Allein: bummeln (Gehen 0,6–1,0 m/s zu einem Zufallsziel), danach schnuppern (2,5–5 s), liegen (anfangs Platz 6–12 s, seit 16.12. schlafen, s. u.) oder kurz stehen.
   - Ball nah am Gesicht bewegt: „neugierig“ (bleibt stehen, Rute aufmerksam). Wedeln füllt die Spiellaune (900 px Weg). Voll = „animiert“: steht auf, dreht sich zum Ball, Rute aufgeregt.
   - Wurf (nur animiert): rennt zum Ruhepunkt des Balls (Laufen 3 m/s, kürzer Trab oder Gehen), nimmt ihn auf, trabt zum Wurfpunkt zurück, legt ab, setzt sich und wartet 15 s. Danach verliert er die Lust.
   - Ball wegnehmen geht immer, auch aus dem Maul.
@@ -47,6 +47,33 @@ Patrick: „Der Kopf muss immer Richtung Ball zeigen … beim Laufen nimmt er de
 - **Ball fixieren:** In den Zuständen neugierig, bereit, jagen und warten neigt sich der Kopf zum Ball (`kopfNeigen`, Hals 60 %, Kopf 40 %, −40…45°, geglättet). Bei Ball über dem Kopf schaut er hoch, beim Rollen folgt er ihm.
 - **Aufnehmen im Lauf:** Kurz vor dem Ball wechselt Galopp auf Laufen (2,6 m/s). Der Kopf senkt sich rechtzeitig (Rest < 0,5·v + 80 px), Lenny greift im Vorbeilaufen, auch einen noch rollenden Ball. Dann Zustand `abbremsen` (Status „hat den Ball!“), Anhalten, Wende, Zurückbringen. Fliegt der Ball noch, wartet er darunter.
 - **Spielfeld 6000 px (~10 m)**, Bildausschnitt 3000 px. Die Kamera folgt Lenny weich; fliegt oder rollt der Ball, zeigt sie Lenny und Ball zusammen. Solange die Hand den Ball hält, steht die Kamera still.
+
+## Nachtrag 16.12.2026: Ausruhen = schlafen
+
+Patrick: „Ausruhen = schlafen“.
+
+- Beim Ausruhen nimmt Lenny die Pose „Schlafen“ aus dem Generator ein (erst Platz, dann Beine ausstrecken, Kopf zwischen die Pfoten). Dazu ist `schlafen` ein neuer Befehl in `simulation.js` (`POSEN`, Übergang 3,2 s).
+- Liegt er, schließen sich die Augen (Mimik „schlafen“) und er atmet tief und langsam (`atemFuer('schlafen')`). Beim Aufstehen sind die Augen schon wieder offen.
+- Schlafdauer 15–28 s (mal Energie-Faktor). Wedeln weckt ihn wie bisher. Erst wenn er steht, plant er den Weg zum Ball.
+- Nebenbei: Stand Lenny unter einem noch fliegenden Ball, blieb er stehen und schlich danach in kleinen Schritten heran. Jetzt wird er langsamer (Gehen) und nimmt den Ball im Vorbeigehen; ist er doch zu kurz gestoppt, geht er weiter und greift im Gehen.
+- Test „munter holt schneller“ startet beide Hunde jetzt gleich (vorher nach 20 s Bummeln an verschiedenen Orten, evtl. schlafend).
+
+## Nachtrag 16.12.2026: Schlafen entspannt, Kopf auf der Pfote
+
+Patrick: „Schlafen heißt entspannen … auch die Rute muss locker auf dem Boden liegen … Und da gibt es noch eine Schlafposition, mit dem Kopf auf den Vorderpfoten“.
+
+- Generator-Pose „Schlafen“: Die Rute fällt vom Ansatz ab und liegt flach am Boden (`rute: [-10, -5, 5, 20, 30, 20]`). In der Seitenansicht liegt sie über dem gestreckten Hinterbein; dafür das Feld `darstellung.ruteAmBoden` (Umriss-Test erlaubt dort Rute über Hinterbein). Ein stärkerer Knick am Ansatz lässt den Rutenumriss sich selbst schneiden.
+- Neue Generator-Pose `schlafenPfote` („Schlafen, Kopf auf der Pfote“): gleicher Körper, Hals etwas höher, das Kinn liegt auf dem nahen Unterarm. In der Simulation als Befehl; beim Ausruhen wählt Lenny zufällig eine der beiden Schlafposen.
+- Einrollen: Im 2D-Rig nicht darstellbar (Seitenansicht, Biegung nur nach oben/unten). Mit dem 3D-Körper biegt sich der Rücken seitlich (Versuch `seitbiegen` bis 140°), die Beine bleiben aber gestreckt; für echtes Einrollen braucht es eine eigene 3D-Pose (auf der Seite, Beine angezogen, Nase an der Rute).
+
+## Nachtrag 16.12.2026: Eingerollt (3D)
+
+Patrick wählte „Ja, als 3D-Pose bauen“.
+
+- Preset `eingerollt` (nur Simulation, `nur3d`: nicht im Generator, nicht im Website-Export): 2D-Grundlage Platz mit Kopf und Rute tief, dazu `dreh3d` = Seitbiegung 170°, Kopf 150° zur Hüfte, Rute 120° zur Nase (`pose3d`).
+- Auf der Seite: Liegt Lenny in `eingerollt`, wird er als 3D-Körper gezeichnet (Überblendung in 0,6 s), die Biegung wächst in 2,5 s; beim Aufstehen rollt er sich in 0,8 s auf. Er rollt sich zum Betrachter hin ein, damit Kopf und Ring sichtbar sind. Augen zu und Atmen wie beim Schlafen.
+- Beim Ausruhen wählt Lenny zufällig eine von drei Schlafposen.
+- Grenzen: liegt auf dem Bauch, nicht auf der Seite. Die Vorderbeine bleiben wie im Platz (unter den Körper gefaltete Vorderbeine verletzten Gelenkgrenzen und Boden im Übergang).
 
 ## Grenzen
 

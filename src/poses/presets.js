@@ -170,7 +170,9 @@ export const PRESETS = Object.freeze({
     vorstufe: ['platz', .55], anheben: { hinten: 40, vorn: 20 },
     rumpf: { vorn: -142, hinten: -165, becken: 8, schulterblatt: [-10, 32] },
     kopf: { hals: 64, kopf: -66 },
-    rute: [18, 28, 30, 12, 4, 2],
+    // relaxed (Patrick 16.12.2026: „alles muss gemütlich auf dem Boden
+    // liegen“): the tail drops from the root and lies flat on the floor
+    rute: [-10, -5, 5, 20, 30, 20],
     beine: {
       vorn: { winkel: [30, 50, 0, 0, 2] },
       hinten: { winkel: [150, 172, 167, 180] },
@@ -178,7 +180,34 @@ export const PRESETS = Object.freeze({
     korrekturen: (j, a, teile = { hinten: a, vorn: a }) => [...foreFold(teile.vorn), ...relax(teile.hinten, [R.belly[0], R.belly[1]]), ...relax(teile.vorn, [R.throat[0], R.throat[0] + 1, R.throat[1]]), ...streckHinten(teile.hinten),
       // while the hind legs pass under the lifted rear, the hock fold stays smooth
       ...[R.hind[0] + 11, R.hind[0] + 12].map(cmd => ({ cmd, from: cmd - 1, to: cmd + 1, t: .5, weight: Math.sin(Math.PI * Math.min(1, a / .85)) }))],
-    darstellung: { mimik: 'schlafen', beinVorKopf: true },
+    // the tail lies on the floor beside the stretched hind leg: in the side
+    // view they overlap (the renderer draws the tail on its own, ruteEigen)
+    darstellung: { mimik: 'schlafen', beinVorKopf: true, ruteAmBoden: true },
+  },
+  schlafenPfote: {
+    // Patrick 16.12.2026: the other sleeping position, the head resting on
+    // the forepaws. Same lying body as „Schlafen“; the neck stays a little
+    // higher so the chin lies on the near forearm, which is drawn under it.
+    basis: 'schlafen', dauer: [4, 7],
+    label: 'Schlafen, Kopf auf der Pfote', gruppe: 'Ruhe',
+    text: 'Auf dem Bauch, Hinterbeine nach hinten gestreckt, Kinn auf der Vorderpfote, Augen zu.',
+    kopf: { hals: 55, kopf: -62 },
+    darstellung: { mimik: 'schlafen', beinVorKopf: false },
+  },
+  eingerollt: {
+    // Patrick 16.12.2026: curled up asleep. The side view cannot show it
+    // (the back bends only up and down there), so this is the 2D base only:
+    // the down with head and tail low (forelegs as in the down). The
+    // curl itself is the 3D bend `dreh3d` (pose3d): the rear swings round to
+    // the dog's left, the head turns back to it, the tail wraps to the nose.
+    // Simulation only (3D does not go on the website): not in the generator.
+    basis: 'platz', nur3d: true, dauer: [3, 5],
+    label: 'Eingerollt (3D)', gruppe: 'Ruhe',
+    text: 'Eingerollt: Rücken rund, Beine unter dem Körper, Kopf an der Hüfte, Rute an der Nase. Nur als 3D-Pose.',
+    kopf: { hals: 56, kopf: -62 },
+    rute: [-10, -5, 5, 20, 30, 20],
+    dreh3d: { seitbiegen: 170, kopfDrehen: 150, rute: 120 },
+    darstellung: { mimik: 'schlafen', beinVorKopf: true, ruteAmBoden: true },
   },
 });
 
@@ -214,7 +243,7 @@ export function ruteGrad(name, overrides = {}) {
  * seen from the side (calm about 1°, happy clearly more, at the
  * expression's own pace). A tail given as angles (sit, floor, stiff) only
  * sways ±1° at the root. Returns { dauer (s), bei(phase 0…1) → degrees }. */
-const WEDEL_RUHIG = { sitz: 3.6, pfote: 2.6, platz: 3.6, schlafen: 5.2, starr: 3 };
+const WEDEL_RUHIG = { sitz: 3.6, pfote: 2.6, platz: 3.6, schlafen: 5.2, schlafenPfote: 5.2, eingerollt: 5.2, starr: 3 };
 export function ruteWedel(name, overrides = {}) {
   const spec = presetSpec(name, overrides);
   if (spec.basis !== 'sitz' && typeof spec.rute === 'string') {

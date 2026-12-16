@@ -31,6 +31,7 @@ import { ARTBOARD } from '../src/geometry/contour.js';
 export function exportPosen() {
   const posen = {};
   for (const [name, p] of Object.entries(PRESETS)) {
+    if (p.nur3d) continue; // simulation only (3D)
     const { layers, kopf } = lennyLayers(pose(name));
     // Breathing: the same layers breathed in. Layers whose outline changes
     // carry `atem` (path at full breath, same commands, so the website can
