@@ -59,6 +59,7 @@ function baueRegler() {
   }
   const presets = $('#pg-presets');
   for (const [n, p] of Object.entries(PRESETS)) {
+    if (p.nur3d) continue;
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.pose = n; b.textContent = p.label;
     b.addEventListener('click', () => waehle(n));

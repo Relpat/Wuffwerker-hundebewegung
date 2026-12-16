@@ -66,6 +66,15 @@ Patrick: „Schlafen heißt entspannen … auch die Rute muss locker auf dem Bod
 - Neue Generator-Pose `schlafenPfote` („Schlafen, Kopf auf der Pfote“): gleicher Körper, Hals etwas höher, das Kinn liegt auf dem nahen Unterarm. In der Simulation als Befehl; beim Ausruhen wählt Lenny zufällig eine der beiden Schlafposen.
 - Einrollen: Im 2D-Rig nicht darstellbar (Seitenansicht, Biegung nur nach oben/unten). Mit dem 3D-Körper biegt sich der Rücken seitlich (Versuch `seitbiegen` bis 140°), die Beine bleiben aber gestreckt; für echtes Einrollen braucht es eine eigene 3D-Pose (auf der Seite, Beine angezogen, Nase an der Rute).
 
+## Nachtrag 16.12.2026: Eingerollt (3D)
+
+Patrick wählte „Ja, als 3D-Pose bauen“.
+
+- Preset `eingerollt` (nur Simulation, `nur3d`: nicht im Generator, nicht im Website-Export): 2D-Grundlage Platz mit Kopf und Rute tief, dazu `dreh3d` = Seitbiegung 170°, Kopf 150° zur Hüfte, Rute 120° zur Nase (`pose3d`).
+- Auf der Seite: Liegt Lenny in `eingerollt`, wird er als 3D-Körper gezeichnet (Überblendung in 0,6 s), die Biegung wächst in 2,5 s; beim Aufstehen rollt er sich in 0,8 s auf. Er rollt sich zum Betrachter hin ein, damit Kopf und Ring sichtbar sind. Augen zu und Atmen wie beim Schlafen.
+- Beim Ausruhen wählt Lenny zufällig eine von drei Schlafposen.
+- Grenzen: liegt auf dem Bauch, nicht auf der Seite. Die Vorderbeine bleiben wie im Platz (unter den Körper gefaltete Vorderbeine verletzten Gelenkgrenzen und Boden im Übergang).
+
 ## Grenzen
 
 - Nur zwei Spuren (Seitenansicht). Der Ball liegt auf der Spur, auf der Lenny ihn erreicht.

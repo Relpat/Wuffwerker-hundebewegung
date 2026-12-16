@@ -96,7 +96,7 @@ const OFFSETS = Object.freeze(Object.fromEntries(Object.keys(GAITS).map(g => [g,
   : GAITS[g].offsets])));
 
 /** Floor poses the simulation can go into (S3). */
-export const POSEN = Object.freeze(['sitz', 'platz', 'pfote', 'schlafen', 'schlafenPfote']);
+export const POSEN = Object.freeze(['sitz', 'platz', 'pfote', 'schlafen', 'schlafenPfote', 'eingerollt']);
 /** Hip drop (px) while braking towards a floor pose, and how fast it comes. */
 export const VORSITZ = 9;
 const VOR_ZEIT = .4;
@@ -107,7 +107,7 @@ export const AUFSPRUNG_TOLERANZ = 2;
 /** Seconds in which the rest of the pose (tilt, leg angles) fades into the gait. */
 export const KORR_ZEIT = .25;
 /** Seconds per pose transition (either direction). */
-export const POSEN_DAUER = Object.freeze({ 'stand>sitz': 1.3, 'stand>platz': 2.1, 'stand>pfote': 2.0, 'sitz>platz': 1.8, 'sitz>pfote': 1.0, 'stand>schlafen': 3.2, 'stand>schlafenPfote': 3.2 });
+export const POSEN_DAUER = Object.freeze({ 'stand>sitz': 1.3, 'stand>platz': 2.1, 'stand>pfote': 2.0, 'sitz>platz': 1.8, 'sitz>pfote': 1.0, 'stand>schlafen': 3.2, 'stand>schlafenPfote': 3.2, 'stand>eingerollt': 2.4 });
 /** Direct moves between floor poses (pose → pose, posenfolge.js). */
 export const POSEN_WEGE = Object.freeze({
   // sit → down: the rear stays, the forepaws walk forward one after the

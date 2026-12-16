@@ -194,6 +194,21 @@ export const PRESETS = Object.freeze({
     kopf: { hals: 55, kopf: -62 },
     darstellung: { mimik: 'schlafen', beinVorKopf: false },
   },
+  eingerollt: {
+    // Patrick 16.12.2026: curled up asleep. The side view cannot show it
+    // (the back bends only up and down there), so this is the 2D base only:
+    // the down with head and tail low (forelegs as in the down). The
+    // curl itself is the 3D bend `dreh3d` (pose3d): the rear swings round to
+    // the dog's left, the head turns back to it, the tail wraps to the nose.
+    // Simulation only (3D does not go on the website): not in the generator.
+    basis: 'platz', nur3d: true, dauer: [3, 5],
+    label: 'Eingerollt (3D)', gruppe: 'Ruhe',
+    text: 'Eingerollt: Rücken rund, Beine unter dem Körper, Kopf an der Hüfte, Rute an der Nase. Nur als 3D-Pose.',
+    kopf: { hals: 56, kopf: -62 },
+    rute: [-10, -5, 5, 20, 30, 20],
+    dreh3d: { seitbiegen: 170, kopfDrehen: 150, rute: 120 },
+    darstellung: { mimik: 'schlafen', beinVorKopf: true, ruteAmBoden: true },
+  },
 });
 
 const merge = (a = {}, b = {}) => {
@@ -228,7 +243,7 @@ export function ruteGrad(name, overrides = {}) {
  * seen from the side (calm about 1°, happy clearly more, at the
  * expression's own pace). A tail given as angles (sit, floor, stiff) only
  * sways ±1° at the root. Returns { dauer (s), bei(phase 0…1) → degrees }. */
-const WEDEL_RUHIG = { sitz: 3.6, pfote: 2.6, platz: 3.6, schlafen: 5.2, schlafenPfote: 5.2, starr: 3 };
+const WEDEL_RUHIG = { sitz: 3.6, pfote: 2.6, platz: 3.6, schlafen: 5.2, schlafenPfote: 5.2, eingerollt: 5.2, starr: 3 };
 export function ruteWedel(name, overrides = {}) {
   const spec = presetSpec(name, overrides);
   if (spec.basis !== 'sitz' && typeof spec.rute === 'string') {

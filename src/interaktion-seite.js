@@ -8,6 +8,7 @@
 import { simulation, PX_PRO_M } from './animation/simulation.js';
 import { JOINTS } from './skeleton/stand.js';
 import { lennyGroup, LENNY_FARBEN, atemFuer, atemKurve } from './render/lenny.js';
+import { PRESETS } from './poses/presets.js';
 import { lennyKopf, lennyBewegung } from './vendor/baukasten/lenny.mjs';
 import { wende, SPUR, seitenTausch, zuWelt } from './animation/wende.js';
 import { layers3d, zeichne3d } from './3d/render3d.js';
@@ -149,6 +150,19 @@ function lennySvg() {
   const mimik = m => schlaf > .5 ? 'schlafen' : m === 'schlafen' ? 'freundlich' : m;
   const atem = schlaf ? ATEM.px * schlaf * atemKurve(atemUhr / ATEM.dauer) : 0;
   let s = '';
+  // curled up (Patrick 16.12.2026): the curl is a 3D bend, so he is drawn
+  // as the 3D body from the moment he lies (crossfade), and the bend grows
+  if (einrollen > 0 && b.d3 === 0) {
+    const d = glatt(Math.min(1, einrollen / .25)), D = PRESETS.eingerollt.dreh3d;
+    // he curls towards the viewer, so the ring (head at the hip) is seen
+    const e = glatt(einrollen) * (Math.cos(b.h) > 0 ? -1 : 1);
+    if (d < 1) s += `<g transform="${lage}" opacity="${(1 - d).toFixed(2)}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, mimik: mimik(a.mimik), blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia', atem }) + '</g>';
+    const r = layers3d(p, { yaw: b.h * DEG, pitch: PITCH, cell: 4, kopf: 'comic', kopfMass: 1, atem: schlaf * atemKurve(atemUhr / ATEM.dauer),
+      dreh: { seitbiegen: D.seitbiegen * e, kopfDrehen: D.kopfDrehen * e, rute: D.rute * e } });
+    const pr = r.cam.project(b.w[0], b.w[1], 0);
+    const tx = b.P[0] + VERSATZ - pr.x, ty = b.w[1] + tiefe(b.P[1]) - pr.y;
+    return s + `<g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)})"${d < 1 ? ` opacity="${d.toFixed(2)}"` : ''}>` + zeichne3d(r, { farben: LENNY_FARBEN, mimik: schlaf > .5 ? 'schlafen' : 'freundlich' }) + '</g>';
+  }
   if (b.d3 < 1) s += `<g transform="${lage}">` + lennyGroup(p2, { kopf: a => lennyKopf({ ...a, mimik: mimik(a.mimik), blick, ohrSchwung: w.ohr || 0 }), farben: LENNY_FARBEN, id: 'ia', atem }) + '</g>';
   if (b.d3 > 0) {
     const r = layers3d(b.pose3, { yaw: b.h * DEG, pitch: PITCH, cell: 4, dreh: b.dreh, kopf: 'comic', kopfMass: 1 });
@@ -258,11 +272,15 @@ function kameraZiel() {
 }
 let kamera = kameraZiel();
 // asleep (Patrick: Ausruhen = schlafen): eyes close once he lies, slow deep breathing
-let schlaf = 0, atemUhr = 0;
+let schlaf = 0, atemUhr = 0, einrollen = 0;
 const ATEM = atemFuer('schlafen');
+const glatt = t => t * t * (3 - 2 * t);
 function schlafen(dt) {
   const soll = out.zustand === 'liegen' && SCHLAF.includes(sim.haltung) ? 1 : 0;
   schlaf += Math.sign(soll - schlaf) * Math.min(Math.abs(soll - schlaf), dt / (soll ? 1.5 : .3));
+  // curling: rolls in over 2.5 s once he lies, unrolls in .8 s as he gets up
+  const roll = out.zustand === 'liegen' && sim.haltung === 'eingerollt' ? 1 : 0;
+  einrollen += Math.sign(roll - einrollen) * Math.min(Math.abs(roll - einrollen), dt / (roll ? 2.5 : .8));
   atemUhr += dt;
 }
 function kameraFolgen(dt) {

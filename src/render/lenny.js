@@ -39,7 +39,7 @@ export const DUNKEL_FARBEN = Object.freeze({
 const MIMIK = Object.freeze({
   locker: 'freundlich', sitz: 'freundlich', platz: 'freundlich', pfote: 'freude',
   spielverbeugung: 'freude', schnueffeln: 'konzentriert', starr: 'starr', angst: 'angst',
-  wegsehen: 'wegsehen', schlafen: 'schlafen', schlafenPfote: 'schlafen',
+  wegsehen: 'wegsehen', schlafen: 'schlafen', schlafenPfote: 'schlafen', eingerollt: 'schlafen',
 });
 
 const r1 = v => Math.round(v * 10) / 10;
@@ -112,7 +112,7 @@ export function atmen(cmds, joints, px) {
  * factor and length of one breath in seconds. Asleep deeper and slower,
  * excited flatter and faster. */
 export const ATEM_PX = 6;
-const ATEM_POSE = { schlafen: [1.25, 4.2], schlafenPfote: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
+const ATEM_POSE = { schlafen: [1.25, 4.2], schlafenPfote: [1.25, 4.2], eingerollt: [1.25, 4.2], spielverbeugung: [.7, 1.3], pfote: [.85, 2.2], starr: [.6, 2.4], angst: [.8, 1.8] };
 export const atemFuer = name => { const [tiefe, dauer] = ATEM_POSE[name] || [1, 3.2]; return { px: ATEM_PX * tiefe, dauer }; };
 
 

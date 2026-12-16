@@ -97,8 +97,8 @@ export function nachEnergie(e) {
   };
 }
 
-/** Sleeping poses (Patrick 16.12.2026: Ausruhen = schlafen; head between or on the paws). */
-export const SCHLAF = Object.freeze(['schlafen', 'schlafenPfote']);
+/** Sleeping poses (Patrick 16.12.2026: Ausruhen = schlafen; head between or on the paws, curled up). */
+export const SCHLAF = Object.freeze(['schlafen', 'schlafenPfote', 'eingerollt']);
 export const KOPF = Object.freeze({ vorn: 14, hals: 62, kopf: 18 });
 const HALS = ['neckBase', 'neckMid', 'occiput', 'nose', 'jaw', 'chin'], SCHAEDEL = ['nose', 'jaw', 'chin'];
 const HINTEN = new Set(['hip', 'stifle', 'hock', 'hindPaw', 'hindToe', 'farHip', 'farStifle', 'farHock', 'farHindPaw', 'farHindToe']);
@@ -273,7 +273,7 @@ export function verhalten(sim, wd, { feld = [0, 3700], zufall = Math.random } = 
   function danachBummeln() {
     const r = zufall();
     if (r < .45) { setze('schnuppern', zwischen(mal(V.schnuppern, E.dauer), zufall)); return; }
-    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl(zufall() < .5 ? 'schlafen' : 'schlafenPfote'); return; }
+    if (r < .45 + E.liegen && zuletzt !== 'liegen') { setze('liegen', zwischen(mal(V.liegen, E.dauer), zufall)); wd.befehl(SCHLAF[Math.floor(zufall() * SCHLAF.length)]); return; }
     setze('stehen', zwischen(mal(V.stehen, E.dauer), zufall));
   }
 
