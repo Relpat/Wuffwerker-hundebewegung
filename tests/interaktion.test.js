@@ -42,11 +42,11 @@ test('Kopf senken: mouth reaches the ball on the floor, paws stay, joints within
 });
 
 /** One Lenny with brain and ball, like the page (world coordinates). */
-function welt(seed, energie = .5) {
-  const sim = simulation({ antrieb: 'kraft' }), wd = wende(sim), feld = [-450, 2550];
+function welt(seed, energie = .5, breite = 3000) {
+  const sim = simulation({ antrieb: 'kraft' }), wd = wende(sim), feld = [-450, breite - 450];
   const hirn = verhalten(sim, wd, { feld, zufall: zufallVon(seed) });
   hirn.energie = energie;
-  const b = ball({ x: 1600, feld: [-50, 2150], boden: BODEN });
+  const b = ball({ x: 1600, feld: [-50, breite - 850], boden: BODEN });
   let p = sim.schritt(0), bild = wd.schritt(p, 0), out = hirn.schritt(bild, 0);
   const maul = (a = out.kopf) => {
     const J = kopfSenken(bild.pose, a).joints, m = maulPunkt(J);
@@ -143,4 +143,42 @@ test('Wende: a faster turn (drehTempo) keeps the joints within their limits', ()
   for (; t < 10 && !(wd.phase === 'gerade' && t > 1); t += DT) { p = sim.schritt(DT); wd.schritt(p, DT); fehler += pruefeGelenke(p.joints).length; }
   assert.equal(fehler, 0);
   assert.ok(t < 3.5, `Wende in ${t.toFixed(1)} s`);
+});
+
+test('Antritt: chasing a far ball he speeds up in the turn and leaves it trotting', () => {
+  for (const schnell of [false, true]) {
+    const sim = simulation({ antrieb: 'kraft' }), wd = wende(sim);
+    wd.drehTempo = .8;
+    let p = sim.schritt(0); wd.schritt(p, 0); wd.umdrehen({ schnell });
+    let t = 0, fehler = 0, v = 0, gang = null;
+    for (; t < 10 && !(wd.phase === 'ausblenden'); t += DT) { p = sim.schritt(DT); wd.schritt(p, DT); fehler += pruefeGelenke(p.joints).length; v = sim.tempoIst(); gang = sim.befohlen; }
+    assert.equal(fehler, 0, `Gelenke (schnell ${schnell})`);
+    if (schnell) {
+      assert.equal(gang, 'trot', 'verlässt die Wende im Trab');
+      assert.ok(v > 1.4, `Tempo am Ende der Wende ${v.toFixed(2)} m/s`);
+    } else assert.equal(gang, 'stand');
+  }
+});
+
+for (const wurf of [1400, 1900, 2600]) test(`Antritt: a ball thrown behind him (${wurf} px/s) is fetched, quick turn when far`, () => {
+  // a wandering Lenny with room behind him (the first such seed)
+  let w;
+  for (let seed = 1; seed < 40; seed++) {
+    w = welt(seed, 1, 6000); w.schritt(15 * 120);
+    for (let i = 0; i < 400 && !w.hirn.animiert; i++) { w.hirn.wedeln(12); w.schritt(); }
+    w.schritt(120);
+    const hinten = Math.cos(w.bild.h) > 0 ? w.bild.P[0] + 50 : 5150 - w.bild.P[0];
+    if (w.wd.phase === 'gerade' && hinten > 3200) break;
+  }
+  const werfer = w.b.x, r = Math.cos(w.bild.h) > 0 ? 1 : -1;
+  // thrown far behind him: he has to turn round
+  w.b.halten(w.bild.P[0] - r * 150, 150, 'hand');
+  w.b.werfen(-r * wurf, -1400);
+  w.hirn.geworfen(w.b.ruhe(), werfer);
+  let t = 0, trab = false;
+  for (; t < 45 && w.hirn.zustand !== 'warten'; t += DT) { w.schritt(); if (w.wd.dreht && w.sim.befohlen === 'trot') trab = true; }
+  if (wurf >= 1900) assert.ok(trab, 'trabt schon in der Wende');
+  assert.equal(w.hirn.zustand, 'warten', `bringt zurück: ${w.log.map(l => l.zustand || '').join(' ')}`);
+  const n = w.log.find(l => 'nehmen' in l);
+  assert.ok(Math.abs(n.nehmen) < 60, `Maul am Ball ${n.nehmen.toFixed(0)} px`);
 });
